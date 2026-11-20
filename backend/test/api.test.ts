@@ -1,0 +1,148 @@
+/**
+ * Teste de integração dos fluxos do app. Requer um Postgres com migrações + seed aplicados:
+ *   DATABASE_URL=... npm run db:migrate && npm run seed && npm test
+ */
+import { after, before, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import type { AddressInfo } from 'node:net';
+import type { Server } from 'node:http';
+import { app } from '../src/server';
+import { pool } from '../src/db';
+import { computeStatus } from '../src/lib/fertilization';
+
+let server: Server;
+let base = '';
+let token = '';
+
+async function api(path: string, init: RequestInit & { json?: unknown } = {}) {
+  const res = await fetch(base + path, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(init.headers ?? {}),
+    },
+    body: init.json !== undefined ? JSON.stringify(init.json) : init.body,
+  });
+  const text = await res.text();
+  return { status: res.status, body: text ? JSON.parse(text) : null };
+}
+
+before(async () => {
+  server = app.listen(0);
+  await new Promise((r) => server.once('listening', r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+after(async () => {
+  server.close();
+  await pool.end();
+});
+
+describe('status de adubamento', () => {
+  const now = new Date('2026-06-01T00:00:00Z');
+  it('sem adubamento → não adubada', () => assert.equal(computeStatus(null, 3, now).status, 'NAO_ADUBADA'));
+  it('recente → adubada', () => assert.equal(computeStatus(new Date('2026-05-01'), 3, now).status, 'ADUBADA'));
+  it('perto do vencimento → próxima', () => assert.equal(computeStatus(new Date('2026-03-10'), 3, now).status, 'PROXIMA'));
+  it('vencida → não adubada', () => assert.equal(computeStatus(new Date('2026-01-01'), 3, now).status, 'NAO_ADUBADA'));
+});
+
+describe('API', () => {
+  it('health', async () => assert.equal((await api('/health')).status, 200));
+
+  it('rejeita login inválido', async () => {
+    const r = await api('/auth/login', { method: 'POST', json: { email: 'felipe@meuplantio.app', password: 'errada' } });
+    assert.equal(r.status, 401);
+  });
+
+  it('login do coordenador', async () => {
+    const r = await api('/auth/login', { method: 'POST', json: { email: 'felipe@meuplantio.app', password: '123456' } });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.user.role, 'COORDENADOR_REGIONAL');
+    assert.equal(r.body.user.passwordHash, undefined);
+    token = r.body.token;
+  });
+
+  it('dashboard da home', async () => {
+    const r = await api('/dashboard');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.nucleo.name, 'Jardim do Norte');
+    assert.ok(r.body.totalPlants >= 4);
+  });
+
+  let plantId = '';
+  it('adicionar planta com adubamento inicial', async () => {
+    const r = await api('/plants', {
+      method: 'POST',
+      json: {
+        species: 'Mariri Teste',
+        planterName: 'Felipe Matheus',
+        plantedAt: '2026-01-23',
+        latitude: -3.04,
+        longitude: -60.02,
+        address: 'Sítio Teste',
+        initialFertilization: { type: 'Terra preta' },
+      },
+    });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(r.body.fertilizationStatus, 'ADUBADA');
+    plantId = r.body.id;
+  });
+
+  it('busca no Gerenciar Plantio', async () => {
+    const r = await api('/plants?q=mariri');
+    assert.ok(r.body.some((p: { id: string }) => p.id === plantId));
+  });
+
+  it('registrar adubamento', async () => {
+    const r = await api(`/plants/${plantId}/fertilizations`, { method: 'POST', json: { type: 'Esterco de galinha' } });
+    assert.equal(r.status, 201);
+    assert.equal(r.body.fertilizations.length, 2);
+  });
+
+  it('período de adubamento fora de 3–6 meses é rejeitado', async () => {
+    assert.equal((await api('/preferences/fertilization-period', { method: 'PUT', json: { months: 8 } })).status, 400);
+    assert.equal((await api('/preferences/fertilization-period', { method: 'PUT', json: { months: 4 } })).status, 200);
+    assert.equal((await api('/preferences')).body.fertilizationPeriodMonths, 4);
+  });
+
+  it('finalizar planta tira da lista ativa', async () => {
+    const r = await api(`/plants/${plantId}/finish`, { method: 'POST', json: { reason: 'Colheita' } });
+    assert.equal(r.body.status, 'FINALIZADA');
+    const list = await api('/plants');
+    assert.ok(!list.body.some((p: { id: string }) => p.id === plantId));
+  });
+
+  it('gerenciar usuários: busca por núcleo', async () => {
+    const r = await api('/users?q=novo');
+    assert.ok(r.body.some((u: { name: string }) => u.name === 'Julia Amorim'));
+  });
+
+  it('criar conta entra como monitor e monitor não cria usuários', async () => {
+    const nucleos = (await api('/nucleos')).body;
+    const email = `teste${Date.now()}@meuplantio.app`;
+    const reg = await api('/auth/register', {
+      method: 'POST',
+      json: { name: 'Novo Monitor', email, nucleoId: nucleos[0].id, password: '123456', confirmPassword: '123456' },
+    });
+    assert.equal(reg.status, 201);
+    assert.equal(reg.body.user.role, 'MONITOR');
+    const coordToken = token;
+    token = reg.body.token;
+    const denied = await api('/users', {
+      method: 'POST',
+      json: { name: 'X', email: 'x@x.com', role: 'MONITOR', nucleoId: nucleos[0].id, password: '123456' },
+    });
+    assert.equal(denied.status, 403);
+    token = coordToken;
+  });
+
+  it('reportar bug', async () => {
+    const r = await api('/bugs', { method: 'POST', json: { description: 'O mapa não carrega na tela da planta' } });
+    assert.equal(r.status, 201);
+  });
+
+  it('id inválido devolve 400 e não 500', async () => {
+    assert.equal((await api('/plants/abc')).status, 400);
+  });
+});
