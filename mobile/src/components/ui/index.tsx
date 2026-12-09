@@ -1,16 +1,34 @@
-import type { ReactNode } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { Children, isValidElement, type ReactNode } from 'react';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
-import { AmbientBackground } from '../glass/AmbientBackground';
+import Animated, { Easing, FadeInDown, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { AmbientBackground, type GlowLevel } from '../glass/AmbientBackground';
+import { GlassLayer } from '../glass/GlassLayer';
 import { GlassSurface } from '../glass/GlassSurface';
+import { PressableScale } from '../glass/PressableScale';
 import { TAB_BAR_SPACE } from '../glass/GlassTabBar';
 import { useTheme } from '@/theme/ThemeProvider';
-import { brand, fonts, radius, spacing, type as t } from '@/theme/tokens';
+import { brand, fonts, motion, radius, spacing, type as t } from '@/theme/tokens';
 import type { FertilizationStatus } from '@/lib/api';
 
-/* ---------- Tela padrão (fundo ambiente + scroll) ---------- */
+/* ---------- Animação de entrada (sobe e aparece, em cascata pelo índice) ---------- */
+export function Appear({ index = 0, children, style }: { index?: number; children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  return (
+    <Animated.View
+      entering={FadeInDown.delay(Math.min(index, 12) * motion.stagger)
+        .duration(480)
+        .easing(Easing.out(Easing.cubic))
+        .withInitialValues({ transform: [{ translateY: 18 }] })}
+      style={style}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
+/* ---------- Tela padrão (fundo + scroll); cada filho entra em cascata ---------- */
 export function Screen({
   header,
   children,
@@ -18,6 +36,7 @@ export function Screen({
   withTabBar = false,
   footer,
   contentStyle,
+  glow = 'soft',
 }: {
   header?: ReactNode;
   children: ReactNode;
@@ -25,10 +44,16 @@ export function Screen({
   withTabBar?: boolean;
   footer?: ReactNode;
   contentStyle?: ViewStyle;
+  glow?: GlowLevel;
 }) {
-  const bottom = withTabBar ? TAB_BAR_SPACE : footer ? 110 : spacing.xxl;
+  const bottom = withTabBar ? TAB_BAR_SPACE : footer ? 120 : spacing.xxl;
+  const items = Children.toArray(children).map((child, i) => (
+    <Appear key={isValidElement(child) && child.key != null ? child.key : i} index={i}>
+      {child}
+    </Appear>
+  ));
   return (
-    <AmbientBackground>
+    <AmbientBackground glow={glow}>
       {header}
       {scroll ? (
         <ScrollView
@@ -36,17 +61,25 @@ export function Screen({
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {children}
+          {items}
         </ScrollView>
       ) : (
-        <View style={[styles.content, styles.flex, contentStyle]}>{children}</View>
+        <View style={[styles.content, styles.flex, contentStyle]}>{items}</View>
       )}
-      {footer ? <View style={styles.footer}>{footer}</View> : null}
+      {footer ? (
+        <>
+          {/* Degradê verde bem escuro atrás dos botões fixos: o conteúdo "some" por baixo deles sem formar uma faixa preta */}
+          <LinearGradient pointerEvents="none" colors={['rgba(3,14,8,0)', 'rgba(3,14,8,0.86)', 'rgba(3,14,8,0.97)']} locations={[0, 0.45, 1]} style={styles.footerFade} />
+          <Appear index={items.length} style={styles.footer}>
+            {footer}
+          </Appear>
+        </>
+      ) : null}
     </AmbientBackground>
   );
 }
 
-/* ---------- Avatar (iniciais em gradiente verde ou foto) ---------- */
+/* ---------- Avatar (iniciais em vidro verde ou foto) ---------- */
 export function Avatar({ name, uri, size = 48 }: { name: string; uri?: string | null; size?: number }) {
   const initials = name
     .split(' ')
@@ -55,17 +88,38 @@ export function Avatar({ name, uri, size = 48 }: { name: string; uri?: string | 
     .map((p) => p[0]?.toUpperCase())
     .join('');
   const shape = { width: size, height: size, borderRadius: size / 2 };
-  if (uri) return <Image source={{ uri }} style={shape} accessibilityLabel={name} />;
+  if (uri) return <Image source={{ uri }} style={[shape, styles.avatarRing]} accessibilityLabel={name} />;
   return (
-    <LinearGradient colors={[brand.greenLight, brand.greenDark]} style={[shape, styles.center]}>
-      <Text style={{ color: '#fff', fontFamily: fonts.semibold, fontSize: size * 0.38 }}>{initials}</Text>
-    </LinearGradient>
+    <View style={[shape, styles.center]}>
+      <GlassLayer radius={size / 2} tone="accent" />
+      <Text style={{ color: '#fff', fontFamily: fonts.semibold, fontSize: size * 0.36 }}>{initials}</Text>
+    </View>
+  );
+}
+
+/* ---------- Ícone em círculo de vidro (como os logos das listas) ---------- */
+export function IconCircle({
+  icon,
+  color = '#FFFFFF',
+  size = 44,
+  tint,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  color?: string;
+  size?: number;
+  tint?: string;
+}) {
+  return (
+    <View style={[styles.center, { width: size, height: size, borderRadius: size / 2 }]}>
+      <GlassLayer radius={size / 2} fill={tint ? [tint, tint] : undefined} />
+      <Ionicons name={icon} size={size * 0.45} color={color} />
+    </View>
   );
 }
 
 /* ---------- Status de adubamento ---------- */
 export const statusMeta: Record<FertilizationStatus, { label: string; color: string; icon: keyof typeof Ionicons.glyphMap }> = {
-  ADUBADA: { label: 'Adubada', color: brand.sage, icon: 'leaf' },
+  ADUBADA: { label: 'Adubada', color: brand.greenLight, icon: 'leaf' },
   PROXIMA: { label: 'Próxima do adubamento', color: brand.warning, icon: 'time' },
   NAO_ADUBADA: { label: 'Não adubada', color: brand.danger, icon: 'alert-circle' },
 };
@@ -73,27 +127,44 @@ export const statusMeta: Record<FertilizationStatus, { label: string; color: str
 export function StatusBadge({ status, compact }: { status: FertilizationStatus; compact?: boolean }) {
   const m = statusMeta[status];
   return (
-    <View style={[styles.badge, { backgroundColor: m.color + '26' }]} accessibilityLabel={m.label}>
-      <Ionicons name={m.icon} size={14} color={m.color} />
+    <View style={styles.badge} accessibilityLabel={m.label}>
+      {/* Cápsula de vidro tingida com a cor do status */}
+      <GlassLayer radius={12} fill={[m.color + '33', m.color + '14']} rim={m.color + '55'} />
+      <Ionicons name={m.icon} size={12} color={m.color} />
       {compact ? null : <Text style={[styles.badgeText, { color: m.color }]}>{m.label}</Text>}
     </View>
   );
 }
 
-/* ---------- Cartão de informações (chave → valor) ---------- */
+/* ---------- Cabeçalho de seção ("Plantas recentes ........ Ver todas") ---------- */
+export function SectionHeader({ title, action, onAction }: { title: string; action?: string; onAction?: () => void }) {
+  const { colors } = useTheme();
+  return (
+    <View style={styles.sectionHeader}>
+      <Text style={[t.heading, { color: colors.text }]}>{title}</Text>
+      {action && onAction ? (
+        <Text onPress={onAction} style={[styles.sectionAction, { color: colors.textMuted }]} suppressHighlighting>
+          {action}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+/* ---------- Cartão de informações (chave → valor, com divisórias finas) ---------- */
 export function InfoCard({ title, rows, right }: { title?: string; rows: [string, string | undefined | null][]; right?: ReactNode }) {
   const { colors } = useTheme();
   return (
     <GlassSurface style={styles.infoCard}>
       {title ? (
-        <View style={[styles.infoHeader, { borderBottomColor: colors.hairline }]}>
+        <View style={styles.infoHeader}>
           <Text style={[t.heading, { color: colors.text, flex: 1 }]}>{title}</Text>
           {right}
         </View>
       ) : null}
-      {rows.map(([k, v]) => (
-        <View key={k} style={styles.infoRow}>
-          <Text style={[t.body, { color: colors.textMuted }]}>{k}</Text>
+      {rows.map(([k, v], i) => (
+        <View key={k} style={[styles.infoRow, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }]}>
+          <Text style={[t.body, { color: colors.textSecondary }]}>{k}</Text>
           <Text style={[t.body, styles.infoValue, { color: colors.text }]} numberOfLines={2}>
             {v || '—'}
           </Text>
@@ -103,47 +174,61 @@ export function InfoCard({ title, rows, right }: { title?: string; rows: [string
   );
 }
 
-/* ---------- Item de lista em vidro ---------- */
+/* ---------- Item de lista (ícone em círculo, título, subtítulo e valor à direita) ---------- */
 export function ListRow({
   title,
   subtitle,
   leading,
   trailing,
   onPress,
+  separator = false,
 }: {
   title: string;
   subtitle?: string;
   leading?: ReactNode;
   trailing?: ReactNode;
   onPress?: () => void;
+  /** Linha fina no topo (para listas agrupadas). */
+  separator?: boolean;
 }) {
   const { colors } = useTheme();
-  return (
-    <Pressable
-      onPress={() => {
-        Haptics.selectionAsync().catch(() => {});
-        onPress?.();
-      }}
-      disabled={!onPress}
-      accessibilityRole={onPress ? 'button' : undefined}
-      style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.98 : 1 }] })}
-    >
-      <GlassSurface radius={radius.md} interactive style={styles.row}>
-        {leading}
-        <View style={styles.flex}>
-          <Text style={[styles.rowTitle, { color: colors.text }]} numberOfLines={1}>
-            {title}
+  const highlight = useSharedValue(0);
+  const bg = useAnimatedStyle(() => ({ opacity: highlight.value }));
+  const content = (
+    <View style={[styles.row, separator && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }]}>
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.rowHighlight, bg]} />
+      {leading}
+      <View style={styles.flex}>
+        <Text style={[styles.rowTitle, { color: colors.text }]} numberOfLines={1}>
+          {title}
+        </Text>
+        {subtitle ? (
+          <Text style={[styles.rowSubtitle, { color: colors.textMuted }]} numberOfLines={1}>
+            {subtitle}
           </Text>
-          {subtitle ? (
-            <Text style={[t.caption, { color: colors.textMuted }]} numberOfLines={1}>
-              {subtitle}
-            </Text>
-          ) : null}
-        </View>
-        {trailing}
-      </GlassSurface>
-    </Pressable>
+        ) : null}
+      </View>
+      {trailing}
+    </View>
   );
+  // Linha só informativa: sem toque nem aparência de "desabilitada"
+  if (!onPress) return content;
+  return (
+    <PressableScale
+      onPress={onPress}
+      scaleTo={0.98}
+      accessibilityRole="button"
+      onPressIn={() => highlight.set(withTiming(1, { duration: 120 }))}
+      onPressOut={() => highlight.set(withTiming(0, { duration: 260 }))}
+    >
+      {content}
+    </PressableScale>
+  );
+}
+
+/* ---------- Grupo de itens dentro de um cartão ---------- */
+export function ListGroup({ children }: { children: ReactNode }) {
+  return <GlassSurface style={styles.group}>{children}</GlassSurface>;
 }
 
 /* ---------- Item de menu (Preferências) ---------- */
@@ -153,45 +238,52 @@ export function MenuRow({
   description,
   onPress,
   danger,
+  separator,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   title: string;
   description: string;
   onPress: () => void;
   danger?: boolean;
+  separator?: boolean;
 }) {
-  const color = danger ? brand.danger : brand.green;
+  const { colors } = useTheme();
   return (
     <ListRow
       title={title}
       subtitle={description}
       onPress={onPress}
-      leading={
-        <View style={[styles.menuIcon, { backgroundColor: color + '1F' }]}>
-          <Ionicons name={icon} size={22} color={color} />
-        </View>
-      }
-      trailing={<Ionicons name="chevron-forward" size={18} color={color} />}
+      separator={separator}
+      leading={<IconCircle icon={icon} color={danger ? brand.danger : '#FFFFFF'} tint={danger ? 'rgba(255,111,111,0.12)' : undefined} />}
+      trailing={<Ionicons name="chevron-forward" size={18} color={colors.textMuted} />}
     />
+  );
+}
+
+/* ---------- Botão-tile (ícone em cima, rótulo embaixo) ---------- */
+export function ActionTile({ icon, label, onPress }: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void }) {
+  const { colors } = useTheme();
+  return (
+    <PressableScale onPress={onPress} style={styles.flex} scaleTo={0.92} accessibilityRole="button" accessibilityLabel={label}>
+      <GlassSurface radius={radius.md} style={styles.tile}>
+        <Ionicons name={icon} size={22} color={colors.text} />
+        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.tileLabel, { color: colors.textSecondary }]}>
+          {label}
+        </Text>
+      </GlassSurface>
+    </PressableScale>
   );
 }
 
 /* ---------- Diversos ---------- */
 export function SectionTitle({ children }: { children: string }) {
-  const { colors } = useTheme();
-  return (
-    <View style={styles.section}>
-      <View style={[styles.line, { backgroundColor: colors.textMuted }]} />
-      <Text style={[t.bodyMedium, { color: colors.text }]}>{children}</Text>
-      <View style={[styles.line, { backgroundColor: colors.textMuted }]} />
-    </View>
-  );
+  return <SectionHeader title={children} />;
 }
 
 export function Loading() {
   return (
     <View style={[styles.flex, styles.center, { padding: spacing.xxl }]}>
-      <ActivityIndicator color={brand.green} size="large" />
+      <ActivityIndicator color={brand.accent} size="large" />
     </View>
   );
 }
@@ -199,11 +291,11 @@ export function Loading() {
 export function EmptyState({ icon, title, message }: { icon: keyof typeof Ionicons.glyphMap; title: string; message?: string }) {
   const { colors } = useTheme();
   return (
-    <View style={[styles.center, { padding: spacing.xxl, gap: spacing.sm }]}>
-      <Ionicons name={icon} size={44} color={brand.sage} />
+    <Appear style={[styles.center, { padding: spacing.xxl, gap: spacing.md }]}>
+      <IconCircle icon={icon} size={64} color={brand.accent} />
       <Text style={[t.heading, { color: colors.text, textAlign: 'center' }]}>{title}</Text>
       {message ? <Text style={[t.body, { color: colors.textMuted, textAlign: 'center' }]}>{message}</Text> : null}
-    </View>
+    </Appear>
   );
 }
 
@@ -219,17 +311,16 @@ export function Stepper({ value, min, max, onChange }: { value: number; min: num
           onChange(value + delta);
         }}
         accessibilityLabel={delta < 0 ? 'Diminuir' : 'Aumentar'}
+        style={{ opacity: disabled ? 0.35 : 1 }}
       >
-        <GlassSurface flat radius={22} interactive style={[styles.stepBtn, { opacity: disabled ? 0.4 : 1 }]}>
-          <Ionicons name={icon} size={22} color={icon === 'add' ? brand.green : colors.textMuted} />
-        </GlassSurface>
+        <IconCircle icon={icon} color={icon === 'add' ? brand.accent : colors.text} />
       </Pressable>
     );
   };
   return (
     <View style={styles.stepper}>
       {btn(-1, 'remove')}
-      <View style={[styles.stepValue, { borderBottomColor: brand.sage }]}>
+      <View style={[styles.stepValue, { borderBottomColor: brand.accent }]}>
         <Text style={[t.display, { fontSize: 40, lineHeight: 48, color: colors.text }]}>{value}</Text>
       </View>
       {btn(1, 'add')}
@@ -240,20 +331,33 @@ export function Stepper({ value, min, max, onChange }: { value: number; min: num
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   center: { alignItems: 'center', justifyContent: 'center' },
-  content: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm, gap: spacing.md },
+  content: { paddingHorizontal: spacing.lg, paddingTop: spacing.xs, gap: spacing.md },
   footer: { position: 'absolute', left: spacing.lg, right: spacing.lg, bottom: spacing.xxl, flexDirection: 'row', gap: spacing.md },
-  badge: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: radius.pill },
+  footerFade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 150 },
+  avatarRing: { borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.2)' },
+  badge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+  },
   badgeText: { fontFamily: fonts.semibold, fontSize: 11 },
-  infoCard: { padding: spacing.lg, gap: spacing.sm },
-  infoHeader: { flexDirection: 'row', alignItems: 'center', paddingBottom: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, marginBottom: 4 },
-  infoRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.sm },
+  sectionAction: { fontFamily: fonts.medium, fontSize: 12 },
+  infoCard: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
+  infoHeader: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.sm },
+  infoRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md, paddingVertical: spacing.md },
   infoValue: { flexShrink: 1, textAlign: 'right' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md, minHeight: 64 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.md, paddingHorizontal: spacing.xs, minHeight: 68 },
+  rowHighlight: { backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: radius.md },
   rowTitle: { fontFamily: fonts.medium, fontSize: 15 },
-  menuIcon: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  section: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.sm },
-  line: { flex: 1, height: StyleSheet.hairlineWidth, opacity: 0.6 },
+  rowSubtitle: { fontFamily: fonts.regular, fontSize: 12, marginTop: 1 },
+  group: { paddingHorizontal: spacing.md, paddingVertical: spacing.xs },
+  tile: { alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: spacing.md, minHeight: 76 },
+  tileLabel: { fontFamily: fonts.medium, fontSize: 11 },
   stepper: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.lg, paddingVertical: spacing.md },
-  stepBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   stepValue: { minWidth: 64, alignItems: 'center', borderBottomWidth: 3, paddingHorizontal: spacing.sm },
 });

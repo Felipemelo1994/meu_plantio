@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
-import { GlassButton, GlassModal, GlassSurface } from './glass';
+import { GlassButton, GlassLayer, GlassModal, GlassSurface } from './glass';
 import { brand, spacing } from '@/theme/tokens';
 
 /** Foto circular com lápis e o modal "Escolher imagem" (Abrir galeria / Abrir câmera). */
@@ -41,9 +40,10 @@ export function PhotoPicker({
             <Ionicons name={placeholder} size={size * 0.42} color={brand.green} />
           )}
         </GlassSurface>
-        <LinearGradient colors={[brand.greenLight, brand.greenDark]} style={styles.pencil}>
+        <View style={styles.pencil}>
+          <GlassLayer radius={18} tone="accent" />
           <Ionicons name="pencil" size={16} color="#fff" />
-        </LinearGradient>
+        </View>
       </Pressable>
       <GlassModal
         visible={open}
@@ -73,7 +73,5 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#fff',
   },
 });

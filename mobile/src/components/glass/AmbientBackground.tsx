@@ -1,31 +1,91 @@
-import type { ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { createContext, useContext, useState, type ReactNode } from 'react';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
+import Svg, { Defs, RadialGradient, LinearGradient as SvgLinear, Rect, Stop } from 'react-native-svg';
 import { useTheme } from '@/theme/ThemeProvider';
-import { brand } from '@/theme/tokens';
+import { BackgroundBlurTarget } from './BlurTargets';
+
+export type GlowLevel = 'strong' | 'soft' | 'none';
+
+/** Verdadeiro quando um ancestral (ex.: o layout das abas) já desenha o fundo. */
+const SharedBackground = createContext(false);
 
 /**
- * Fundo com gradiente e "manchas" de cor desfocadas. O vidro precisa de algo
- * colorido atrás para o efeito de refração/blur aparecer.
+ * Manchas do gradiente de malha: cada uma é um brilho radial suave que some até a transparência.
+ * Posições e raios em frações da tela (x e r pela largura, y pela altura). Verdes escuros com cantos
+ * acinzentados, como numa malha de cores difusa.
  */
-export function AmbientBackground({ children }: { children?: ReactNode }) {
-  const { colors, scheme } = useTheme();
-  const blobOpacity = scheme === 'dark' ? 0.35 : 0.55;
+const blobs: { id: string; x: number; y: number; r: number; color: string; opacity: number }[] = [
+  { id: 'top', x: 0.55, y: 0.16, r: 1.05, color: '#1C7F4B', opacity: 0.9 }, // brilho principal, alto e ao centro
+  { id: 'right', x: 1.05, y: 0.46, r: 0.9, color: '#0F5E37', opacity: 0.75 },
+  { id: 'left', x: -0.1, y: 0.62, r: 0.85, color: '#0B4A33', opacity: 0.65 }, // verde mais azulado
+  { id: 'cornerTL', x: -0.05, y: -0.02, r: 0.75, color: '#33433B', opacity: 0.55 }, // canto cinza-esverdeado
+  { id: 'cornerTR', x: 1.05, y: 0.02, r: 0.6, color: '#25332C', opacity: 0.5 },
+  // Parte de baixo: verdes também, um pouco mais fundos que os de cima
+  { id: 'bottomLeft', x: 0.08, y: 1.02, r: 0.95, color: '#146B40', opacity: 0.75 },
+  { id: 'bottomRight', x: 0.98, y: 0.9, r: 0.8, color: '#0E5233', opacity: 0.65 },
+  { id: 'low', x: 0.5, y: 0.82, r: 0.7, color: '#0B3F27', opacity: 0.5 },
+];
+
+/**
+ * Fundo em gradiente de malha: manchas difusas de verde escuro sobre preto, com cantos acinzentados no alto
+ * e verdes mais fundos embaixo.
+ *
+ * Use `shared` num layout de navegação (ex.: abas) para desenhar o fundo uma vez só, atrás das telas:
+ * as telas dentro dele ficam transparentes e, na troca, só o conteúdo se move. Se cada tela desenhasse o
+ * próprio fundo, as duas ficariam semitransparentes ao mesmo tempo durante a animação e o fundo
+ * "apagaria" no meio, o que aparece como uma sombra entre as telas.
+ */
+export function AmbientBackground({ children, glow = 'soft', shared }: { children?: ReactNode; glow?: GlowLevel; shared?: boolean }) {
+  const { colors } = useTheme();
+  // Tamanho real da área (no Android a altura da janela não inclui a barra de gestos, e o fundo ficaria curto)
+  const win = useWindowDimensions();
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const w = size?.w ?? win.width;
+  const h = size?.h ?? win.height;
+  const inShared = useContext(SharedBackground);
+
+  if (inShared) return <View style={styles.root}>{children}</View>;
+
+  const content = shared ? <SharedBackground.Provider value>{children}</SharedBackground.Provider> : children;
+
   return (
-    <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <LinearGradient colors={colors.backgroundAccent} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
-      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-        <View style={[styles.blob, { top: -80, right: -60, backgroundColor: brand.mint, opacity: blobOpacity }]} />
-        <View style={[styles.blob, styles.small, { top: 260, left: -90, backgroundColor: brand.lime, opacity: blobOpacity }]} />
-        <View style={[styles.blob, { bottom: -120, right: -40, backgroundColor: brand.sage, opacity: blobOpacity * 0.6 }]} />
-      </View>
-      {children}
+    <View
+      style={[styles.root, { backgroundColor: colors.background }]}
+      onLayout={(e) => {
+        const { width, height } = e.nativeEvent.layout;
+        if (!size || size.w !== width || size.h !== height) setSize({ w: width, h: height });
+      }}
+    >
+      {/* O fundo fica num alvo de desfoque: os botões de vidro desfocam o gradiente atrás deles (no Android) */}
+      <BackgroundBlurTarget background={glow !== 'none' ? (
+        <Svg pointerEvents="none" width={w} height={h} style={StyleSheet.absoluteFill}>
+          <Defs>
+            {blobs.map((b) => (
+              <RadialGradient key={b.id} id={b.id} cx={b.x * w} cy={b.y * h} r={b.r * w} gradientUnits="userSpaceOnUse">
+                <Stop offset="0" stopColor={b.color} stopOpacity={b.opacity} />
+                <Stop offset="0.45" stopColor={b.color} stopOpacity={b.opacity * 0.45} />
+                <Stop offset="1" stopColor={b.color} stopOpacity={0} />
+              </RadialGradient>
+            ))}
+            {/* Escurece de leve a parte de baixo, sem apagar o verde, para o texto das listas continuar legível */}
+            <SvgLinear id="fade" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0.45" stopColor="#000" stopOpacity={0} />
+              <Stop offset="0.8" stopColor="#000" stopOpacity={0.2} />
+              <Stop offset="1" stopColor="#000" stopOpacity={0.35} />
+            </SvgLinear>
+          </Defs>
+          {blobs.map((b) => (
+            <Rect key={b.id} x={0} y={0} width={w} height={h} fill={`url(#${b.id})`} />
+          ))}
+          <Rect x={0} y={0} width={w} height={h} fill="url(#fade)" />
+        </Svg>
+      ) : null}>
+        {content}
+      </BackgroundBlurTarget>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  blob: { position: 'absolute', width: 320, height: 320, borderRadius: 160 },
-  small: { width: 240, height: 240, borderRadius: 120 },
 });

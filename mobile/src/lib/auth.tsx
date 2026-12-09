@@ -2,7 +2,6 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { api, setAuthToken, setUnauthorizedHandler, type User } from './api';
-import { useTheme } from '@/theme/ThemeProvider';
 
 const TOKEN_KEY = 'meuplantio.token';
 
@@ -28,15 +27,7 @@ const AuthContext = createContext<AuthValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
-  const { setMode } = useTheme();
-
-  const applyUser = useCallback(
-    (u: User | null) => {
-      setUser(u);
-      if (u) setMode(u.theme === 'ESCURO' ? 'dark' : 'light');
-    },
-    [setMode],
-  );
+  const applyUser = useCallback((u: User | null) => setUser(u), []);
 
   const signOut = useCallback(async () => {
     setAuthToken(null);

@@ -1,7 +1,9 @@
-import { useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useState, type ReactNode, type Ref } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance, type TextInputProps } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { GlassSurface } from './GlassSurface';
+import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { useBackgroundBlurTarget } from './BlurTargets';
+import { GlassLayer } from './GlassLayer';
 import { useTheme } from '@/theme/ThemeProvider';
 import { brand, fonts, radius, type as t } from '@/theme/tokens';
 
@@ -10,32 +12,54 @@ export interface GlassInputProps extends TextInputProps {
   error?: string;
   /** Elemento à direita, ex.: botão "Registrar local". */
   trailing?: ReactNode;
-  /** Mostra o ícone de olho para senhas (como no Figma). */
+  /** Mostra o ícone de olho para senhas. */
   secureToggle?: boolean;
   ref?: Ref<TextInputInstance>;
 }
 
-/** Campo com rótulo pequeno no topo (padrão das telas de formulário do Figma). */
+/** Borda e rótulo que acendem em verde suavemente no foco (ou em vermelho com erro). */
+function useFocusRing(focused: boolean, error?: string) {
+  const { colors } = useTheme();
+  const p = useSharedValue(0);
+  useEffect(() => {
+    p.value = withTiming(focused ? 1 : 0, { duration: 220 });
+  }, [focused, p]);
+  const idle = error ? brand.danger : 'rgba(255,255,255,0.14)';
+  const active = error ? brand.danger : brand.accent;
+  const box = useAnimatedStyle(() => ({
+    borderColor: interpolateColor(p.value, [0, 1], [idle, active]),
+    // Por cima do vidro: um leve tom verde no foco
+    backgroundColor: interpolateColor(p.value, [0, 1], ['rgba(35,167,99,0)', 'rgba(35,167,99,0.10)']),
+  }));
+  const label = useAnimatedStyle(() => ({ color: interpolateColor(p.value, [0, 1], [colors.textMuted, brand.accent]) }));
+  return { box, label };
+}
+
+/** Vidro do campo: translúcido e com o fundo desfocado atrás (no Android, o gradiente de AmbientBackground). */
+function FieldGlass() {
+  const bg = useBackgroundBlurTarget();
+  return <GlassLayer key={bg?.key} radius={radius.lg} tone="clear" rim={false} blur={18} blurTarget={bg?.target} />;
+}
+
+/** Campo de vidro Liquid Glass com rótulo pequeno no topo. */
 export function GlassInput({ label, error, trailing, secureToggle, secureTextEntry, style, onFocus, onBlur, ref, ...rest }: GlassInputProps) {
   const { colors } = useTheme();
   const [focused, setFocused] = useState(false);
   const [hidden, setHidden] = useState(!!secureTextEntry || !!secureToggle);
+  const ring = useFocusRing(focused, error);
 
   return (
     <View style={styles.wrap}>
-      <GlassSurface
-        flat
-        radius={radius.lg}
-        style={[
-          styles.box,
-          { borderColor: error ? brand.danger : focused ? brand.green : colors.hairline },
-        ]}
-      >
+      <Animated.View style={[styles.box, ring.box]}>
+        {/* Vidro do campo; a borda fica no próprio campo, que acende em verde no foco */}
+        <FieldGlass />
         <View style={styles.field}>
-          <Text style={[styles.label, { color: focused ? brand.green : colors.textMuted }]}>{label}</Text>
+          <Animated.Text style={[styles.label, ring.label]}>{label}</Animated.Text>
           <TextInput
             ref={ref}
             placeholderTextColor={colors.placeholder}
+            selectionColor={brand.accent}
+            cursorColor={brand.accent}
             secureTextEntry={hidden}
             onFocus={(e) => {
               setFocused(true);
@@ -55,7 +79,7 @@ export function GlassInput({ label, error, trailing, secureToggle, secureTextEnt
           </Pressable>
         ) : null}
         {trailing}
-      </GlassSurface>
+      </Animated.View>
       {error ? <Text style={[t.caption, styles.error]}>{error}</Text> : null}
     </View>
   );
@@ -79,12 +103,23 @@ export function GlassField({
   trailing?: ReactNode;
 }) {
   const { colors } = useTheme();
+  const [pressed, setPressed] = useState(false);
+  const ring = useFocusRing(pressed, error);
   return (
     <View style={styles.wrap}>
-      <GlassSurface flat radius={radius.lg} style={[styles.box, { borderColor: error ? brand.danger : colors.hairline }]}>
-        <Pressable style={[styles.field, styles.pressRow]} onPress={onPress} accessibilityRole="button" accessibilityLabel={label}>
+      <Animated.View style={[styles.box, ring.box]}>
+        {/* Vidro do campo; a borda fica no próprio campo, que acende em verde no foco */}
+        <FieldGlass />
+        <Pressable
+          style={[styles.field, styles.pressRow]}
+          onPress={onPress}
+          onPressIn={() => setPressed(true)}
+          onPressOut={() => setPressed(false)}
+          accessibilityRole="button"
+          accessibilityLabel={label}
+        >
           <View style={styles.flex}>
-            <Text style={[styles.label, { color: colors.textMuted }]}>{label}</Text>
+            <Animated.Text style={[styles.label, ring.label]}>{label}</Animated.Text>
             <Text numberOfLines={1} style={[styles.input, { color: value ? colors.text : colors.placeholder }]}>
               {value || placeholder || 'Selecionar'}
             </Text>
@@ -92,7 +127,7 @@ export function GlassField({
           {trailing ? null : <Ionicons name={icon} size={18} color={colors.textMuted} />}
         </Pressable>
         {trailing}
-      </GlassSurface>
+      </Animated.View>
       {error ? <Text style={[t.caption, styles.error]}>{error}</Text> : null}
     </View>
   );
@@ -106,14 +141,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingLeft: 18,
-    paddingRight: 8,
+    paddingRight: 10,
     borderWidth: 1,
+    borderRadius: radius.lg,
+    borderCurve: 'continuous',
     gap: 8,
     overflow: 'hidden',
   },
   field: { flex: 1, paddingVertical: 8, paddingRight: 8 },
   pressRow: { flexDirection: 'row', alignItems: 'center' },
-  label: { fontFamily: fonts.medium, fontSize: 10, letterSpacing: 0.2 },
+  label: { fontFamily: fonts.medium, fontSize: 10, letterSpacing: 0.3 },
   input: { fontFamily: fonts.regular, fontSize: 15, paddingVertical: 2, minHeight: 24 },
   error: { color: brand.danger, marginLeft: 14 },
 });

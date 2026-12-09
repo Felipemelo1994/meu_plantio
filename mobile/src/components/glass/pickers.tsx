@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { GlassField } from './GlassInput';
+import { GlassLayer } from './GlassLayer';
 import { GlassModal } from './GlassModal';
 import { GlassButton } from './GlassButton';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -23,6 +24,7 @@ export function GlassSelect<T extends string>({
   onChange,
   placeholder,
   error,
+  renderField,
 }: {
   label: string;
   value?: T | null;
@@ -30,13 +32,19 @@ export function GlassSelect<T extends string>({
   onChange: (v: T) => void;
   placeholder?: string;
   error?: string;
+  /** Campo próprio no lugar do padrão (ex.: o campo em pílula das telas de entrada). */
+  renderField?: (field: { selectedLabel?: string; open: () => void }) => ReactNode;
 }) {
   const { colors } = useTheme();
   const [open, setOpen] = useState(false);
   const selected = options.find((o) => o.value === value);
   return (
     <>
-      <GlassField label={label} value={selected?.label} placeholder={placeholder} onPress={() => setOpen(true)} error={error} />
+      {renderField ? (
+        renderField({ selectedLabel: selected?.label, open: () => setOpen(true) })
+      ) : (
+        <GlassField label={label} value={selected?.label} placeholder={placeholder} onPress={() => setOpen(true)} error={error} />
+      )}
       <GlassModal visible={open} onClose={() => setOpen(false)} title={label} presentation="sheet">
         <View style={styles.list}>
           {options.map((o) => {
@@ -48,10 +56,11 @@ export function GlassSelect<T extends string>({
                   onChange(o.value);
                   setOpen(false);
                 }}
-                style={[styles.option, { backgroundColor: active ? 'rgba(7,126,65,0.12)' : 'transparent' }]}
+                style={styles.option}
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
               >
+                {active ? <GlassLayer radius={radius.md} fill={['rgba(35,167,99,0.22)', 'rgba(35,167,99,0.08)']} rim="rgba(75,227,143,0.35)" /> : null}
                 <View style={styles.flex}>
                   <Text style={[styles.optLabel, { color: active ? brand.green : colors.text }]}>{o.label}</Text>
                   {o.description ? <Text style={[styles.optDesc, { color: colors.textMuted }]}>{o.description}</Text> : null}

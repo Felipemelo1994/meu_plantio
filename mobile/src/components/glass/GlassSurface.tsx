@@ -1,30 +1,34 @@
 import type { ReactNode } from 'react';
-import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import { BlurView } from 'expo-blur';
+import { Platform, View, type StyleProp, type ViewStyle } from 'react-native';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
-import { LinearGradient } from 'expo-linear-gradient';
-import { useTheme } from '@/theme/ThemeProvider';
+import { GlassLayer, type GlassTone } from './GlassLayer';
+import type { BlurTargetRef } from './BlurTargets';
 import { radius as r } from '@/theme/tokens';
 
-/** iOS 26+: usa o material Liquid Glass nativo da Apple. Demais plataformas: blur + reflexo simulados. */
+/** iOS 26+: usa o material Liquid Glass nativo da Apple. Demais plataformas: Liquid Glass simulado (`GlassLayer`). */
 export const NATIVE_LIQUID_GLASS = Platform.OS === 'ios' && isLiquidGlassAvailable();
 
 export interface GlassSurfaceProps {
   children?: ReactNode;
   style?: StyleProp<ViewStyle>;
   radius?: number;
-  /** Mais opaco: usado em modais e na tab bar, onde o texto precisa de contraste. */
+  /** Mais opaco: usado em modais, onde o texto precisa de contraste. */
   strong?: boolean;
   /** Reage ao toque (só tem efeito no Liquid Glass nativo). */
   interactive?: boolean;
-  /** Cor que tinge o vidro, ex.: verde da marca em botões primários. */
+  /** Cor que tinge o vidro. */
   tintColor?: string;
-  /** "clear" deixa o fundo mais visível, como o vidro transparente da Apple. */
+  /** "clear" deixa o fundo mais visível. */
   variant?: 'regular' | 'clear';
-  /** Sem sombra: para itens aninhados dentro de outra superfície de vidro. */
+  /** Sem sombra: para itens aninhados dentro de outra superfície. */
   flat?: boolean;
+  /** Alvo de desfoque real no Android (ex.: a raiz do app, para modais). Com ele, o vidro `strong` fica translúcido. */
+  blurTarget?: BlurTargetRef;
+  /** Muda quando o alvo fica pronto, para remontar o desfoque. */
+  blurKey?: string;
 }
 
+/** Cartão de vidro Liquid Glass: translúcido, com borda clara e reflexos de luz no topo e na base. */
 export function GlassSurface({
   children,
   style,
@@ -34,26 +38,23 @@ export function GlassSurface({
   tintColor,
   variant = 'regular',
   flat,
+  blurTarget,
+  blurKey,
 }: GlassSurfaceProps) {
-  const { colors, scheme } = useTheme();
   const shape = { borderRadius: radius, borderCurve: 'continuous' as const };
-  const shadow = flat
-    ? null
-    : {
-        shadowColor: colors.shadow,
-        shadowOpacity: scheme === 'dark' ? 0.45 : 0.14,
-        shadowRadius: 25,
-        shadowOffset: { width: 0, height: 10 },
-        elevation: 6,
-      };
+  // Sombra só no iOS: no Android a `elevation` atrás de algo translúcido aparece como mancha cinza
+  const shadow =
+    flat || Platform.OS !== 'ios'
+      ? null
+      : { shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 24, shadowOffset: { width: 0, height: 12 } };
 
   if (NATIVE_LIQUID_GLASS) {
     return (
       <GlassView
         glassEffectStyle={variant}
         isInteractive={interactive}
-        tintColor={tintColor}
-        colorScheme={scheme}
+        tintColor={tintColor ?? (strong ? 'rgba(20,20,22,0.7)' : undefined)}
+        colorScheme="dark"
         style={[shape, style]}
       >
         {children}
@@ -61,38 +62,20 @@ export function GlassSurface({
     );
   }
 
+  // Com alvo de desfoque, o vidro denso dos modais vira translúcido como a barra de abas
+  const blurred = strong && !!blurTarget;
+  const tone: GlassTone = blurred ? 'modal' : strong ? 'strong' : variant === 'clear' || flat ? 'clear' : 'regular';
   return (
     <View style={[shape, shadow, style]}>
-      <View style={[StyleSheet.absoluteFill, shape, styles.clip]} pointerEvents="none">
-        {Platform.OS === 'ios' ? (
-          <BlurView
-            intensity={variant === 'clear' ? 25 : 55}
-            tint={scheme === 'dark' ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'}
-            style={StyleSheet.absoluteFill}
-          />
-        ) : null}
-        <View
-          style={[
-            StyleSheet.absoluteFill,
-            { backgroundColor: tintColor ?? (strong || Platform.OS !== 'ios' ? colors.glassTintStrong : colors.glassTint) },
-            tintColor ? { opacity: 0.92 } : null,
-          ]}
-        />
-        {/* Reflexo especular no topo — a "borda de luz" característica do Liquid Glass */}
-        <LinearGradient
-          colors={colors.glassHighlight}
-          start={{ x: 0.5, y: 0 }}
-          end={{ x: 0.5, y: 0.6 }}
-          style={[StyleSheet.absoluteFill, { opacity: tintColor ? 0.45 : 1 }]}
-        />
-        <View style={[StyleSheet.absoluteFill, shape, styles.rim, { borderColor: colors.border }]} />
-      </View>
+      <GlassLayer
+        key={blurKey}
+        radius={radius}
+        tone={tone}
+        fill={tintColor ? [tintColor, tintColor] : undefined}
+        blur={blurred ? 14 : strong ? 40 : 30}
+        blurTarget={blurTarget}
+      />
       {children}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  clip: { overflow: 'hidden' },
-  rim: { borderWidth: StyleSheet.hairlineWidth * 2 },
-});

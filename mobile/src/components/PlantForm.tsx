@@ -2,8 +2,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
-import { DateField, GlassButton, GlassInput, GlassModal, GlassSelect } from './glass';
+import { DateField, GlassButton, GlassInput, GlassLayer, GlassModal, GlassSelect } from './glass';
 import { PhotoPicker } from './PhotoPicker';
 import { PlantMap } from './PlantMap';
 import { statusMeta } from './ui';
@@ -147,9 +146,10 @@ export function PlantForm({ initial, submitLabel, onSubmit }: { initial?: Plant;
         onChangeText={setAddress}
         trailing={
           <Pressable onPress={registerLocation} disabled={locating} accessibilityRole="button" style={styles.locBtnWrap}>
-            <LinearGradient colors={[brand.greenLight, brand.greenDark]} style={styles.locBtn}>
+            <View style={styles.locBtn}>
+              <GlassLayer radius={radius.lg - 4} tone="accent" />
               <Text style={styles.locText}>{locating ? 'Buscando…' : 'Registrar local'}</Text>
-            </LinearGradient>
+            </View>
           </Pressable>
         }
       />

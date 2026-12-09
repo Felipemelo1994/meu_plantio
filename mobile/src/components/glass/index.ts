@@ -1,8 +1,10 @@
 export { GlassSurface, NATIVE_LIQUID_GLASS } from './GlassSurface';
+export { GlassLayer, type GlassTone } from './GlassLayer';
 export { GlassButton } from './GlassButton';
 export { GlassModal } from './GlassModal';
 export { GlassInput, GlassField } from './GlassInput';
 export { GlassSelect, DateField, type Option } from './pickers';
-export { GlassHeader } from './GlassHeader';
+export { GlassHeader, IconButton } from './GlassHeader';
 export { GlassTabBar, TAB_BAR_SPACE } from './GlassTabBar';
-export { AmbientBackground } from './AmbientBackground';
+export { AmbientBackground, type GlowLevel } from './AmbientBackground';
+export { PressableScale } from './PressableScale';
