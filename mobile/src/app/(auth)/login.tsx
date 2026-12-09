@@ -1,17 +1,16 @@
 import { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View, type TextInputInstance } from 'react-native';
-import { Link } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, type TextInputInstance } from 'react-native';
+import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AmbientBackground, GlassButton, GlassInput, GlassModal, GlassSurface } from '@/components/glass';
+import { AmbientBackground, GlassButton, GlassModal } from '@/components/glass';
+import { AuthButton, AuthField, AuthFooter, AuthTitle, BrandTitle, authStyles } from '@/components/auth/AuthForm';
+import { Appear } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
-import { useTheme } from '@/theme/ThemeProvider';
-import { brand, fonts, spacing, type as t } from '@/theme/tokens';
+import { spacing } from '@/theme/tokens';
 
-/** Login (V1.0 "Android Small - 1"): logo, e-mail, senha, esqueci minha senha e cadastro. */
+/** Login: nome MeuPlantio em letras de carimbo (com o logo no O), e-mail e senha em campos de pílula, "Esqueceu a senha?", botão Entrar e link para criar conta. */
 export default function LoginScreen() {
   const { signIn } = useAuth();
-  const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const passwordRef = useRef<TextInputInstance>(null);
   const [email, setEmail] = useState('');
@@ -36,20 +35,20 @@ export default function LoginScreen() {
   return (
     <AmbientBackground>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
-        <ScrollView contentContainerStyle={[styles.content, { paddingTop: insets.top + 48 }]} keyboardShouldPersistTaps="handled">
-          <View style={styles.brand}>
-            <GlassSurface radius={48} style={styles.logo}>
-              <Ionicons name="leaf" size={52} color={brand.green} />
-            </GlassSurface>
-            <Text style={[t.title, styles.appName]}>Meu Plantio</Text>
-            <Text style={[t.body, { color: colors.textMuted }]}>Gestão do plantio do seu núcleo</Text>
-          </View>
+        <ScrollView
+          contentContainerStyle={[styles.content, { paddingTop: insets.top + 64, paddingBottom: insets.bottom + spacing.xl }]}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <Appear index={0} style={styles.header}>
+            <AuthTitle title={<BrandTitle />} subtitle="Informe seu e-mail e senha para continuar" />
+          </Appear>
 
-          <GlassSurface radius={28} style={styles.card}>
-            <Text style={[t.heading, { color: colors.text }]}>Entrar</Text>
-            <GlassInput
+          <Appear index={1} style={styles.fields}>
+            <AuthField
               label="E-mail"
-              placeholder="seu@email.com"
+              icon="mail-outline"
+              placeholder="Endereço de e-mail"
               value={email}
               onChangeText={setEmail}
               autoCapitalize="none"
@@ -58,10 +57,11 @@ export default function LoginScreen() {
               returnKeyType="next"
               onSubmitEditing={() => passwordRef.current?.focus()}
             />
-            <GlassInput
+            <AuthField
               ref={passwordRef}
               label="Senha"
-              placeholder="••••••"
+              icon="lock-closed-outline"
+              placeholder="Digite sua senha"
               value={password}
               onChangeText={setPassword}
               secureToggle
@@ -69,26 +69,26 @@ export default function LoginScreen() {
               returnKeyType="go"
               onSubmitEditing={submit}
             />
-            <Text style={[styles.link, { alignSelf: 'flex-end' }]} onPress={() => setForgotOpen(true)}>
-              Esqueci minha senha
+            <Text style={[authStyles.link, styles.forgot]} onPress={() => setForgotOpen(true)} suppressHighlighting>
+              Esqueceu a senha?
             </Text>
-            {error ? <Text style={styles.error}>{error}</Text> : null}
-            <GlassButton title="Entrar" onPress={submit} loading={loading} />
-          </GlassSurface>
+          </Appear>
 
-          <Text style={[t.body, styles.footer, { color: colors.textSecondary }]}>
-            Não tem conta?{' '}
-            <Link href="/register" style={styles.link}>
-              Cadastre-se aqui
-            </Link>
-          </Text>
+          <Appear index={2} style={styles.actions}>
+            {error ? <Text style={authStyles.error}>{error}</Text> : null}
+            <AuthButton title="Entrar" onPress={submit} loading={loading} />
+          </Appear>
+
+          <Appear index={3}>
+            <AuthFooter text="Não tem uma conta?" action="Criar conta" onPress={() => router.push('/register')} />
+          </Appear>
         </ScrollView>
       </KeyboardAvoidingView>
 
       <GlassModal
         visible={forgotOpen}
         onClose={() => setForgotOpen(false)}
-        title="Esqueci minha senha"
+        title="Esqueceu a senha?"
         description="Peça ao coordenador regional do seu núcleo para redefinir sua senha em Gerenciar Usuários."
         actions={<GlassButton style={styles.flex} title="Entendi" onPress={() => setForgotOpen(false)} />}
       />
@@ -98,12 +98,9 @@ export default function LoginScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  content: { padding: spacing.xl, gap: spacing.xl },
-  brand: { alignItems: 'center', gap: spacing.xs },
-  logo: { width: 96, height: 96, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.sm },
-  appName: { color: brand.green, fontSize: 30, lineHeight: 38 },
-  card: { padding: spacing.xl, gap: spacing.md },
-  link: { color: brand.green, fontFamily: fonts.semibold, fontSize: 13 },
-  error: { color: brand.danger, fontFamily: fonts.medium, fontSize: 13, textAlign: 'center' },
-  footer: { textAlign: 'center' },
+  header: { alignItems: 'center', gap: spacing.lg },
+  content: { flexGrow: 1, paddingHorizontal: spacing.xl, gap: spacing.xxl },
+  fields: { gap: spacing.lg },
+  forgot: { alignSelf: 'flex-end', marginTop: -spacing.xs },
+  actions: { gap: spacing.md },
 });
