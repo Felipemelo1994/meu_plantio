@@ -1,21 +1,23 @@
 import { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
-import { GlassButton, GlassHeader, GlassModal, GlassSurface } from '@/components/glass';
-import { MenuRow, Screen, Stepper } from '@/components/ui';
-import { api } from '@/lib/api';
+import { router } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { GlassButton, GlassModal, GlassSurface, PressableScale } from '@/components/glass';
+import { HeroArt, SheetScreen } from '@/components/sheet';
+import { Avatar, ListGroup, MenuRow, Stepper } from '@/components/ui';
+import { api, roleLabel } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useTheme } from '@/theme/ThemeProvider';
 import { brand, fonts, radius, spacing, type as t } from '@/theme/tokens';
 
-type ModalKind = 'period' | 'theme' | 'bug' | 'logout' | null;
+type ModalKind = 'period' | 'bug' | 'logout' | null;
 
-/** Preferências (V2.0 "Android Small - 5", com os modais 32–35). */
+/** Preferências: período de adubamento, reportar bug e sair. */
 export default function SettingsScreen() {
-  const { signOut } = useAuth();
-  const { colors, scheme, setMode } = useTheme();
+  const { signOut, user } = useAuth();
+  const { colors } = useTheme();
   const [modal, setModal] = useState<ModalKind>(null);
   const [months, setMonths] = useState(3);
-  const [theme, setTheme] = useState<'CLARO' | 'ESCURO'>(scheme === 'dark' ? 'ESCURO' : 'CLARO');
   const [bug, setBug] = useState('');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -54,13 +56,10 @@ export default function SettingsScreen() {
     </>
   );
 
-  return (
-    <Screen header={<GlassHeader title="Preferências" back={false} />} withTabBar>
-      <MenuRow icon="calendar" title="Definir período" description="Defina um período para o próximo adubamento" onPress={openPeriod} />
-      <MenuRow icon="contrast" title="Tema" description="Defina o tema do app" onPress={() => setModal('theme')} />
-      <MenuRow icon="bug" title="Reportar bug" description="Reporte o bug encontrado aqui" onPress={() => setModal('bug')} />
-      <MenuRow icon="log-out" title="Sair" description="Fazer logout" onPress={() => setModal('logout')} danger />
+  const thanks = 'Obrigado! Recebemos seu relato.';
 
+  const modals = (
+    <>
       {/* Definir período */}
       <GlassModal
         visible={modal === 'period'}
@@ -68,41 +67,13 @@ export default function SettingsScreen() {
         title="Definir período"
         actions={actions('Definir', () => run(() => api.setFertilizationPeriod(months)))}
       >
-        <Text style={[t.body, { color: brand.green }]}>
-          Você só pode definir o período do próximo adubamento de 3 à 6 meses. Essa notificação do próximo adubamento será
-          para todas as plantas do seu plantio e será indicado pelo status de adubamento.
+        <Text style={[t.body, { color: colors.textSecondary }]}>
+          Defina o período do próximo adubamento, de 3 a 6 meses. Ele vale para todas as plantas do seu núcleo e aparece no status de
+          adubamento.
         </Text>
         <Stepper value={months} min={3} max={6} onChange={setMonths} />
         <Text style={[t.caption, styles.center, { color: colors.textMuted }]}>{months} meses</Text>
         {feedback ? <Text style={styles.err}>{feedback}</Text> : null}
-      </GlassModal>
-
-      {/* Tema */}
-      <GlassModal
-        visible={modal === 'theme'}
-        onClose={close}
-        title="Tema"
-        actions={actions('Salvar', () =>
-          run(async () => {
-            await api.setTheme(theme);
-            setMode(theme === 'ESCURO' ? 'dark' : 'light');
-          }),
-        )}
-      >
-        <View style={styles.themeRow}>
-          {(['CLARO', 'ESCURO'] as const).map((opt) => {
-            const selected = theme === opt;
-            return (
-              <GlassButton
-                key={opt}
-                style={styles.flex}
-                variant={selected ? 'primary' : 'secondary'}
-                title={opt === 'CLARO' ? 'Claro' : 'Escuro'}
-                onPress={() => setTheme(opt)}
-              />
-            );
-          })}
-        </View>
       </GlassModal>
 
       {/* Reportar bug */}
@@ -114,7 +85,7 @@ export default function SettingsScreen() {
         }}
         title="Reportar bug"
         actions={
-          feedback === 'Obrigado! Recebemos seu relato.' ? (
+          feedback === thanks ? (
             <GlassButton
               style={styles.flex}
               title="Fechar"
@@ -124,11 +95,11 @@ export default function SettingsScreen() {
               }}
             />
           ) : (
-            actions('Reportar', () => run(() => api.reportBug(bug), 'Obrigado! Recebemos seu relato.'))
+            actions('Reportar', () => run(() => api.reportBug(bug), thanks))
           )
         }
       >
-        <GlassSurface flat radius={radius.md} style={[styles.textarea, { borderColor: colors.hairline }]}>
+        <GlassSurface flat radius={radius.md} style={styles.textarea}>
           <Text style={[styles.label, { color: colors.textMuted }]}>Descrição</Text>
           <TextInput
             multiline
@@ -136,10 +107,11 @@ export default function SettingsScreen() {
             onChangeText={setBug}
             placeholder="Descreva com detalhes como ocorreu o bug"
             placeholderTextColor={colors.placeholder}
+            selectionColor={brand.accent}
             style={[styles.textInput, { color: colors.text }]}
           />
         </GlassSurface>
-        {feedback ? <Text style={feedback.startsWith('Obrigado') ? styles.ok : styles.err}>{feedback}</Text> : null}
+        {feedback ? <Text style={feedback === thanks ? styles.ok : styles.err}>{feedback}</Text> : null}
       </GlassModal>
 
       {/* Sair */}
@@ -150,17 +122,63 @@ export default function SettingsScreen() {
         description="Deseja realmente sair da aplicação?"
         actions={actions('Sim', () => void signOut(), true)}
       />
-    </Screen>
+    </>
+  );
+
+  return (
+    <SheetScreen
+      withTabBar
+      back={false}
+      heroHeight={0.4}
+      title="Preferências"
+      hero={<HeroArt icon="settings-outline" />}
+      heroContent={
+        // Cartão do perfil sobre o topo: abre o Perfil
+        <PressableScale onPress={() => router.push('/profile')} scaleTo={0.97} accessibilityRole="button" accessibilityLabel="Ver perfil">
+          <View style={styles.profile}>
+            <Avatar name={user?.name ?? ''} uri={user?.avatarUrl} size={64} />
+            <View style={styles.flex}>
+              <Text style={styles.eyebrow}>Preferências</Text>
+              <Text style={styles.name} numberOfLines={1}>
+                {user?.name}
+              </Text>
+              <Text style={styles.role} numberOfLines={1}>
+                {user ? `${roleLabel[user.role]} · Núcleo ${user.nucleo.name}` : ''}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color="rgba(255,255,255,0.7)" />
+          </View>
+        </PressableScale>
+      }
+      overlay={modals}
+    >
+      <ListGroup>
+        <MenuRow icon="calendar-outline" title="Definir período" description="Período do próximo adubamento" onPress={openPeriod} />
+        <MenuRow
+          icon="bug-outline"
+          title="Reportar bug"
+          description="Conte o problema que encontrou"
+          onPress={() => setModal('bug')}
+          separator
+        />
+      </ListGroup>
+      <ListGroup>
+        <MenuRow icon="log-out-outline" title="Sair" description="Fazer logout" onPress={() => setModal('logout')} danger />
+      </ListGroup>
+    </SheetScreen>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  profile: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  eyebrow: { color: brand.sage, fontFamily: fonts.medium, fontSize: 13 },
+  name: { color: '#fff', fontFamily: fonts.semibold, fontSize: 24, lineHeight: 31 },
+  role: { color: 'rgba(255,255,255,0.72)', fontFamily: fonts.regular, fontSize: 13 },
   center: { textAlign: 'center', marginTop: -8 },
-  themeRow: { flexDirection: 'row', gap: spacing.md },
-  textarea: { padding: spacing.md, borderWidth: 1, minHeight: 140 },
+  textarea: { padding: spacing.md, minHeight: 140 },
   label: { fontFamily: fonts.medium, fontSize: 10 },
   textInput: { fontFamily: fonts.regular, fontSize: 14, flex: 1, textAlignVertical: 'top', minHeight: 100 },
   err: { color: brand.danger, fontFamily: fonts.medium, fontSize: 13 },
-  ok: { color: brand.green, fontFamily: fonts.medium, fontSize: 13 },
+  ok: { color: brand.accent, fontFamily: fonts.medium, fontSize: 13 },
 });

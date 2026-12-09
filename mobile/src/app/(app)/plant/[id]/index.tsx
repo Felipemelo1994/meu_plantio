@@ -1,11 +1,13 @@
 import { useState } from 'react';
-import { Image, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { Image, Linking, Platform, Share, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import QRCode from 'react-native-qrcode-svg';
-import { DateField, GlassButton, GlassHeader, GlassInput, GlassModal, GlassSurface } from '@/components/glass';
-import { PlantMap } from '@/components/PlantMap';
-import { EmptyState, InfoCard, Loading, Screen, SectionTitle, StatusBadge } from '@/components/ui';
+import { DateField, GlassButton, GlassInput, GlassModal, GlassSurface, IconButton, PressableScale } from '@/components/glass';
+import { PlantLocationMap } from '@/components/PlantLocationMap';
+import { DetailStack, DetailTitle, HeroArt, RoundButton, SheetChip, SheetScreen } from '@/components/sheet';
+import { Avatar, EmptyState, IconCircle, ListRow, Loading, SectionHeader, statusMeta } from '@/components/ui';
 import { api, plantQrValue, type Plant } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { useFocusQuery } from '@/lib/useAsync';
@@ -14,118 +16,212 @@ import { brand, fonts, radius, spacing, type as t } from '@/theme/tokens';
 
 type ModalKind = 'fertilize' | 'finish' | 'qr' | null;
 
-/** Info da planta (V1.0 "Android Small - 14/15/16/17/32") no visual da V2.0. */
+const DAY = 86_400_000;
+const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+
+/** "12 mar 2025" */
+function shortDate(value: string) {
+  const d = new Date(value);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+/** Idade da planta: "18 dias", "7 meses", "2 anos". */
+function ageLabel(plantedAt: string) {
+  const days = Math.max(0, Math.floor((Date.now() - new Date(plantedAt).getTime()) / DAY));
+  if (days < 45) return `${days} ${days === 1 ? 'dia' : 'dias'}`;
+  const months = Math.floor(days / 30.44);
+  if (months < 24) return `${months} meses`;
+  const years = Math.floor(months / 12);
+  return `${years} anos`;
+}
+
+/** Título do cartão de adubamento conforme o prazo. */
+function fertilizationHeadline(plant: Plant) {
+  if (plant.status === 'FINALIZADA') return 'Planta finalizada';
+  if (!plant.nextFertilizationAt) return 'Adubar agora';
+  const days = Math.ceil((new Date(plant.nextFertilizationAt).getTime() - Date.now()) / DAY);
+  if (days < 0) return `Adubamento atrasado há ${-days} ${days === -1 ? 'dia' : 'dias'}`;
+  if (days === 0) return 'Adubar hoje';
+  return `${days} ${days === 1 ? 'dia' : 'dias'} para adubar`;
+}
+
+/** Abre o ponto no app de mapas do aparelho. */
+function openInMaps(plant: Plant) {
+  if (plant.latitude == null || plant.longitude == null) return;
+  const { latitude: lat, longitude: lng } = plant;
+  const label = encodeURIComponent(plant.species);
+  const url = Platform.OS === 'ios' ? `maps:?q=${label}&ll=${lat},${lng}` : `geo:${lat},${lng}?q=${lat},${lng}(${label})`;
+  Linking.openURL(url).catch(() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${lat},${lng}`));
+}
+
+/** Info da planta: mapa de onde foi plantada no topo e um cartão que sobe por cima dele. */
 export default function PlantDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { colors } = useTheme();
   const { data: plant, setData, loading, error } = useFocusQuery(() => api.plant(id), id);
-  const [modal, setModal] = useState<ModalKind>(null);
 
-  if (loading) return <Screen header={<GlassHeader title="Planta" />}><Loading /></Screen>;
-  if (!plant) {
+  if (loading) {
     return (
-      <Screen header={<GlassHeader title="Planta" />}>
-        <EmptyState icon="alert-circle-outline" title="Planta não encontrada" message={error ?? undefined} />
-      </Screen>
+      <SheetScreen title="Planta">
+        <Loading />
+      </SheetScreen>
     );
   }
+  if (!plant) {
+    return (
+      <SheetScreen title="Planta">
+        <EmptyState icon="alert-circle-outline" title="Planta não encontrada" message={error ?? undefined} />
+      </SheetScreen>
+    );
+  }
+  return <PlantDetail plant={plant} onChange={setData} />;
+}
 
+function PlantDetail({ plant, onChange }: { plant: Plant; onChange: (p: Plant) => void }) {
+  const { colors } = useTheme();
+  const [modal, setModal] = useState<ModalKind>(null);
+
+  const hasLocation = plant.latitude != null && plant.longitude != null;
   const finished = plant.status === 'FINALIZADA';
+  const status = statusMeta[plant.fertilizationStatus];
+  const planted = new Date(plant.plantedAt);
+  const edit = () => router.push({ pathname: '/plant/[id]/edit', params: { id: plant.id } });
 
   return (
-    <Screen
-      header={
-        <GlassHeader
-          title={plant.species}
-          right={
-            !finished ? (
-              <Ionicons
-                name="pencil"
-                size={22}
-                color={brand.green}
-                accessibilityLabel="Editar planta"
-                onPress={() => router.push({ pathname: '/plant/[id]/edit', params: { id: plant.id } })}
-              />
-            ) : undefined
-          }
-        />
+    <SheetScreen
+      heroHeight={0.44}
+      title={plant.species}
+      hero={
+        hasLocation ? (
+          <PlantLocationMap latitude={plant.latitude!} longitude={plant.longitude!} label={plant.species} />
+        ) : (
+          <NoLocation />
+        )
       }
-      footer={
-        !finished ? (
-          <>
-            <GlassButton style={styles.flex} title="Adubar" icon={<Ionicons name="water" size={18} color="#fff" />} onPress={() => setModal('fertilize')} />
-            <GlassButton style={styles.flex} variant="secondary" title="QR Code" icon={<Ionicons name="qr-code" size={18} color={brand.green} />} onPress={() => setModal('qr')} />
-          </>
+      heroContent={
+        hasLocation ? (
+          <View style={styles.mapActions}>
+            <RoundButton icon="navigate" label="Abrir no app de mapas" onPress={() => openInMaps(plant)} />
+          </View>
         ) : undefined
       }
+      right={
+        <>
+          <RoundButton icon="qr-code-outline" label="Ver QR Code" onPress={() => setModal('qr')} />
+          {!finished ? <RoundButton icon="create-outline" label="Editar planta" onPress={edit} /> : null}
+        </>
+      }
+      overlay={
+        <>
+          <FertilizeModal visible={modal === 'fertilize'} plant={plant} onClose={() => setModal(null)} onDone={onChange} />
+          <FinishModal visible={modal === 'finish'} plant={plant} onClose={() => setModal(null)} onDone={onChange} />
+          <QrModal visible={modal === 'qr'} plant={plant} onClose={() => setModal(null)} />
+        </>
+      }
     >
-      <View style={styles.photoWrap}>
-        <GlassSurface radius={80} style={styles.photo}>
-          {plant.photoUrl ? (
-            <Image source={{ uri: plant.photoUrl }} style={styles.photoImg} />
+      {/* Foto ao centro com dois cartões inclinados ao lado (dia do plantio e adubações) */}
+      <DetailStack
+        left={{ caption: 'Plantada', value: String(planted.getDate()), sub: `${MONTHS[planted.getMonth()]} ${planted.getFullYear()}` }}
+        right={{
+          icon: 'water',
+          value: String(plant.fertilizations.length),
+          sub: plant.fertilizations.length === 1 ? 'adubação' : 'adubações',
+        }}
+        center={
+          plant.photoUrl ? (
+            <Image source={{ uri: plant.photoUrl }} style={styles.photo} />
           ) : (
-            <Ionicons name="leaf" size={60} color={brand.green} />
-          )}
-        </GlassSurface>
-        <StatusBadge status={plant.fertilizationStatus} />
-      </View>
-
-      <InfoCard
-        title="Informações da Planta"
-        right={<Ionicons name="qr-code-outline" size={24} color={brand.danger} onPress={() => setModal('qr')} accessibilityLabel="Ver QR Code" />}
-        rows={[
-          ['Plantado em:', formatDate(plant.plantedAt)],
-          ['Espécie:', plant.species],
-          ['Plantador:', plant.planterName],
-          ['Monitor:', plant.monitor?.name],
-          ['Próximo adubamento:', plant.nextFertilizationAt ? formatDate(plant.nextFertilizationAt) : 'Adubar agora'],
-          ...(finished ? ([['Finalizada:', plant.finishReason]] as [string, string | null][]) : []),
-        ]}
+            <LinearGradient colors={['#1F5A37', '#0B2617']} style={[styles.photo, styles.photoEmpty]}>
+              <Ionicons name="leaf" size={56} color={brand.mint} />
+            </LinearGradient>
+          )
+        }
+        badge={<Avatar name={plant.planterName} size={40} />}
       />
 
-      <Pressable onPress={() => router.push('/settings')} accessibilityRole="button">
-        <GlassSurface radius={radius.md} style={styles.period}>
-          <Ionicons name="notifications-outline" size={22} color={colors.text} />
+      <DetailTitle
+        title={plant.species}
+        seal={{ icon: status.icon, color: status.color, label: status.label }}
+        line={`${shortDate(plant.plantedAt)} · ${ageLabel(plant.plantedAt)} · por ${plant.planterName}`}
+        chips={
+          !finished ? (
+            <>
+              <SheetChip icon="water" label="Adubar" accent onPress={() => setModal('fertilize')} />
+              <SheetChip icon="qr-code" label="QR Code" onPress={() => setModal('qr')} />
+            </>
+          ) : undefined
+        }
+      />
+
+      {/* Cartão de adubamento + local */}
+      <GlassSurface radius={radius.xl} style={styles.card}>
+        <View style={styles.cardHead}>
+          <IconCircle icon={status.icon} color={status.color} tint={status.color + '26'} size={46} />
           <View style={styles.flex}>
-            <Text style={[t.label, { color: colors.text }]}>
-              Período de adubamento a cada: <Text style={{ color: brand.green }}>{plant.fertilizationPeriodMonths}</Text> meses
-            </Text>
-            <Text style={[t.caption, { color: colors.textMuted }]}>Clique para definir um novo período</Text>
+            <Text style={[styles.cardTitle, { color: colors.text }]}>{fertilizationHeadline(plant)}</Text>
+            <Text style={[t.caption, { color: status.color }]}>{finished ? plant.finishReason ?? 'Finalizada' : status.label}</Text>
           </View>
-        </GlassSurface>
-      </Pressable>
+          {!finished ? <IconButton icon="create-outline" label="Editar planta" onPress={edit} size={38} /> : null}
+        </View>
 
-      {plant.latitude != null && plant.longitude != null ? (
-        <>
-          <SectionTitle>Localização da planta</SectionTitle>
-          <PlantMap latitude={plant.latitude} longitude={plant.longitude} />
-          {plant.address ? <Text style={[t.caption, { color: colors.textMuted, textAlign: 'center' }]}>{plant.address}</Text> : null}
-        </>
-      ) : null}
+        <PressableScale disabled={!hasLocation} onPress={() => openInMaps(plant)} scaleTo={0.98} accessibilityRole="link">
+          <View style={styles.placeRow}>
+            <Ionicons name="location" size={16} color={brand.danger} />
+            <Text style={[t.bodyMedium, styles.flex, { color: colors.text }]} numberOfLines={2}>
+              {plant.address || (hasLocation ? `${plant.latitude!.toFixed(5)}, ${plant.longitude!.toFixed(5)}` : 'Sem localização')}
+            </Text>
+            {hasLocation ? <Ionicons name="open-outline" size={15} color={colors.textMuted} /> : null}
+          </View>
+        </PressableScale>
 
-      <SectionTitle>Histórico de adubamento</SectionTitle>
-      {plant.fertilizations.length ? (
-        plant.fertilizations.map((f) => (
-          <InfoCard
-            key={f.id}
-            rows={[
-              ['Adubado em:', formatDate(f.date)],
-              ['Tipo do adubo:', f.type],
-            ]}
-          />
-        ))
-      ) : (
-        <Text style={[t.body, { color: colors.textMuted, textAlign: 'center' }]}>Nenhum adubamento registrado.</Text>
-      )}
+        <Text style={[t.body, { color: colors.textSecondary }]}>
+          Adubar a cada {plant.fertilizationPeriodMonths} meses.{' '}
+          {plant.lastFertilizationAt ? `Último adubamento em ${formatDate(plant.lastFertilizationAt)}` : 'Ainda sem adubamento'}
+          {plant.nextFertilizationAt && !finished ? `, próximo em ${formatDate(plant.nextFertilizationAt)}.` : '.'}
+          {plant.monitor ? ` Acompanhada por ${plant.monitor.name}.` : ''}
+        </Text>
+      </GlassSurface>
+
+      {/* Histórico */}
+      <View style={styles.block}>
+        <SectionHeader title="Histórico de adubamento" />
+        {plant.fertilizations.length ? (
+          plant.fertilizations.map((f, i) => (
+            <ListRow
+              key={f.id}
+              separator={i > 0}
+              title={f.type}
+              subtitle="Adubamento"
+              leading={<IconCircle icon="water-outline" color={brand.accent} />}
+              trailing={<Text style={[t.caption, { color: colors.textSecondary }]}>{formatDate(f.date)}</Text>}
+            />
+          ))
+        ) : (
+          <Text style={[t.body, { color: colors.textMuted }]}>Nenhum adubamento registrado.</Text>
+        )}
+      </View>
 
       {!finished ? (
-        <GlassButton variant="danger" title="Finalizar planta" onPress={() => setModal('finish')} style={{ marginTop: spacing.sm }} />
+        <GlassButton
+          variant="secondary"
+          title="Finalizar planta"
+          icon={<Ionicons name="flag-outline" size={18} color={brand.danger} />}
+          onPress={() => setModal('finish')}
+        />
       ) : null}
+    </SheetScreen>
+  );
+}
 
-      <FertilizeModal visible={modal === 'fertilize'} plant={plant} onClose={() => setModal(null)} onDone={setData} />
-      <FinishModal visible={modal === 'finish'} plant={plant} onClose={() => setModal(null)} onDone={setData} />
-      <QrModal visible={modal === 'qr'} plant={plant} onClose={() => setModal(null)} />
-    </Screen>
+/** Topo quando a planta não tem coordenadas. */
+function NoLocation() {
+  return (
+    <View style={StyleSheet.absoluteFill}>
+      <HeroArt icon="location-outline" />
+      <View style={[StyleSheet.absoluteFill, styles.noMap]}>
+        <Ionicons name="location-outline" size={30} color={brand.sage} />
+        <Text style={[t.body, { color: brand.sage }]}>Local do plantio não registrado</Text>
+      </View>
+    </View>
   );
 }
 
@@ -166,7 +262,7 @@ function FertilizeModal({ visible, plant, onClose, onDone }: { visible: boolean;
     >
       <GlassInput label="Tipo do adubo" placeholder="Ex.: Esterco de galinha, Terra preta" value={type} onChangeText={setType} />
       <DateField label="Data do adubamento" value={date} onChange={setDate} placeholder="Hoje" />
-      <Text style={[t.caption, { color: brand.sageDark }]}>
+      <Text style={[t.caption, { color: brand.sage }]}>
         Se não preencher a data de adubamento, esse campo será preenchido com a data atual.
       </Text>
       {error ? <Text style={[t.caption, { color: brand.danger }]}>{error}</Text> : null}
@@ -246,10 +342,15 @@ function QrModal({ visible, plant, onClose }: { visible: boolean; plant: Plant; 
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  photoWrap: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.sm },
-  photo: { width: 160, height: 160, alignItems: 'center', justifyContent: 'center' },
-  photoImg: { width: 150, height: 150, borderRadius: 75 },
-  period: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md },
+  noMap: { alignItems: 'center', justifyContent: 'center', gap: spacing.sm, paddingBottom: 60 },
+  mapActions: { flexDirection: 'row', justifyContent: 'flex-end' },
+  photo: { width: 160, height: 160, borderRadius: 32 },
+  photoEmpty: { alignItems: 'center', justifyContent: 'center' },
+  card: { padding: spacing.lg, gap: spacing.md },
+  cardHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  cardTitle: { fontFamily: fonts.semibold, fontSize: 17, lineHeight: 23 },
+  placeRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  block: { gap: spacing.xs },
   qrWrap: { alignItems: 'center', gap: spacing.sm },
   qrBg: { padding: spacing.lg, backgroundColor: '#fff', borderRadius: radius.lg },
   qrName: { fontFamily: fonts.semibold, fontSize: 16 },

@@ -1,5 +1,6 @@
 import { Platform, StyleSheet, View } from 'react-native';
-import MapView, { Marker, type MapPressEvent } from 'react-native-maps';
+import MapView, { Marker, PROVIDER_GOOGLE, type MapPressEvent } from 'react-native-maps';
+import { DARK_GREEN_MAP } from './PlantLocationMap';
 import { GlassSurface } from './glass';
 import { brand, radius } from '@/theme/tokens';
 
@@ -21,6 +22,9 @@ export function PlantMap({
       <View style={[StyleSheet.absoluteFill, styles.clip]}>
         <MapView
           style={StyleSheet.absoluteFill}
+          provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
+          customMapStyle={DARK_GREEN_MAP}
+          userInterfaceStyle="dark"
           region={{ latitude, longitude, latitudeDelta: 0.008, longitudeDelta: 0.008 }}
           scrollEnabled={!!onChange}
           zoomEnabled={!!onChange}
