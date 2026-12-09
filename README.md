@@ -2,6 +2,8 @@
 
 App para gestão de plantios por núcleo: cadastro de plantas com foto e localização, controle de adubamento, QR Code em cada planta e gestão de usuários. O design vem do [Figma do MeuPlantio](https://www.figma.com/design/DFUdGj6ZWjz0LrckE1zqZP/MeuPlantio) (página **V2.0**), com a interface reinterpretada no estilo **Liquid Glass** da Apple.
 
+> Para entender a arquitetura, as regras de negócio e os fluxos internos, veja [COMO_FUNCIONA.md](COMO_FUNCIONA.md).
+
 ```
 meuplantio/
 ├── backend/            API REST · Node 22 + Express 5 + Drizzle ORM + PostgreSQL
