@@ -1,90 +1,70 @@
-import { useMemo, useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { FlatList, Image, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { GlassButton, GlassInput } from '@/components/glass';
-import { plantPoints, PlantsOverviewMap } from '@/components/PlantLocationMap';
-import { HeroTitle, RoundButton, SheetChip, SheetScreen } from '@/components/sheet';
-import { EmptyState, IconCircle, ListRow, Loading, StatusBadge, statusMeta } from '@/components/ui';
-import { api, type FertilizationStatus } from '@/lib/api';
+import { AmbientBackground, GlassButton, GlassHeader, GlassInput, TAB_BAR_SPACE } from '@/components/glass';
+import { EmptyState, ListRow, Loading, StatusBadge } from '@/components/ui';
+import { api } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { useFocusQuery } from '@/lib/useAsync';
 import { useTheme } from '@/theme/ThemeProvider';
-import { brand, spacing, type as t } from '@/theme/tokens';
+import { brand, spacing } from '@/theme/tokens';
 
-type Filter = 'TODAS' | FertilizationStatus;
-const FILTERS: { key: Filter; label: string }[] = [
-  { key: 'TODAS', label: 'Todas' },
-  { key: 'ADUBADA', label: 'Adubadas' },
-  { key: 'PROXIMA', label: 'Próximas' },
-  { key: 'NAO_ADUBADA', label: 'Não adubadas' },
-];
-
-/** Gerenciar Plantio: mapa com as plantas no topo; busca, filtro por status e lista no cartão. */
+/** Gerenciar Plantio (V2.0 "Android Small - 2"): lista com foto, nome, status e data. */
 export default function PlantsScreen() {
   const { colors } = useTheme();
   const [q, setQ] = useState('');
-  const [filter, setFilter] = useState<Filter>('TODAS');
   const { data, loading, refreshing, reload, error } = useFocusQuery(() => api.plants(q), q);
 
-  const all = useMemo(() => data ?? [], [data]);
-  const list = useMemo(() => (filter === 'TODAS' ? all : all.filter((p) => p.fertilizationStatus === filter)), [all, filter]);
-  const points = useMemo(() => plantPoints(list), [list]);
-
   return (
-    <SheetScreen
-      withTabBar
-      back={false}
-      heroHeight={0.42}
-      title="Gerenciar Plantio"
-      refreshing={refreshing}
-      onRefresh={reload}
-      hero={<PlantsOverviewMap points={points} />}
-      right={<RoundButton icon="add" label="Adicionar planta" onPress={() => router.push('/plant/new')} />}
-      heroContent={
-        <HeroTitle
-          eyebrow="Gerenciar"
-          title="Plantio"
-          subtitle={data ? `${list.length} ${list.length === 1 ? 'planta' : 'plantas'} no mapa` : undefined}
-        />
-      }
-    >
-      <GlassInput
-        label="Pesquisar"
-        placeholder="Nome da planta"
-        value={q}
-        onChangeText={setQ}
-        returnKeyType="search"
-        trailing={<Ionicons name="search" size={20} color={colors.textMuted} style={{ marginRight: 6 }} />}
+    <AmbientBackground>
+      <GlassHeader
+        title="Gerenciar Plantio"
+        back={false}
+        right={<Ionicons name="add-circle" size={30} color={brand.green} onPress={() => router.push('/plant/new')} accessibilityLabel="Adicionar planta" />}
       />
-
-      <View style={styles.chips}>
-        {FILTERS.map((f) => {
-          const count = f.key === 'TODAS' ? all.length : all.filter((p) => p.fertilizationStatus === f.key).length;
-          return (
-            <SheetChip
-              key={f.key}
-              label={`${f.label} ${count}`}
-              color={f.key === 'TODAS' ? undefined : statusMeta[f.key].color}
-              active={filter === f.key}
-              onPress={() => setFilter(f.key)}
-            />
-          );
-        })}
+      <View style={styles.search}>
+        <GlassInput
+          label="Pesquisar"
+          placeholder="Pesquisar pelo nome da planta"
+          value={q}
+          onChangeText={setQ}
+          returnKeyType="search"
+          trailing={<Ionicons name="search" size={20} color={colors.textMuted} style={{ marginRight: 8 }} />}
+        />
       </View>
-
       {loading ? (
         <Loading />
-      ) : list.length ? (
-        <View>
-          {list.map((item, index) => (
+      ) : (
+        <FlatList
+          data={data ?? []}
+          keyExtractor={(p) => p.id}
+          contentContainerStyle={[styles.list, { paddingBottom: TAB_BAR_SPACE }]}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} tintColor={brand.green} />}
+          ListEmptyComponent={
+            <View style={{ gap: spacing.lg }}>
+              <EmptyState
+                icon="leaf-outline"
+                title={error ? 'Erro ao carregar' : q ? 'Nenhuma planta encontrada' : 'Nenhuma planta ainda'}
+                message={error ?? 'Cadastre a primeira planta do seu plantio.'}
+              />
+              {!q ? <GlassButton title="Adicionar planta" onPress={() => router.push('/plant/new')} /> : null}
+            </View>
+          }
+          renderItem={({ item }) => (
             <ListRow
-              key={item.id}
-              separator={index > 0}
               title={item.species}
               subtitle={item.planterName}
               onPress={() => router.push({ pathname: '/plant/[id]', params: { id: item.id } })}
-              leading={item.photoUrl ? <Image source={{ uri: item.photoUrl }} style={styles.thumb} /> : <IconCircle icon="leaf" color={brand.accent} />}
+              leading={
+                item.photoUrl ? (
+                  <Image source={{ uri: item.photoUrl }} style={styles.thumb} />
+                ) : (
+                  <View style={[styles.thumb, styles.thumbEmpty]}>
+                    <Ionicons name="leaf" size={20} color={brand.green} />
+                  </View>
+                )
+              }
               trailing={
                 <View style={styles.trailing}>
                   <StatusBadge status={item.fertilizationStatus} compact />
@@ -92,26 +72,18 @@ export default function PlantsScreen() {
                 </View>
               }
             />
-          ))}
-        </View>
-      ) : (
-        <View style={{ gap: spacing.lg }}>
-          <EmptyState
-            icon="leaf-outline"
-            title={error ? 'Erro ao carregar' : q || filter !== 'TODAS' ? 'Nenhuma planta encontrada' : 'Nenhuma planta ainda'}
-            message={error ?? (q || filter !== 'TODAS' ? undefined : 'Cadastre a primeira planta do seu plantio.')}
-          />
-          {!q && filter === 'TODAS' ? <GlassButton title="Adicionar planta" onPress={() => router.push('/plant/new')} /> : null}
-        </View>
+          )}
+        />
       )}
-      {error && list.length ? <Text style={[t.caption, { color: brand.danger }]}>{error}</Text> : null}
-    </SheetScreen>
+    </AmbientBackground>
   );
 }
 
 const styles = StyleSheet.create({
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  thumb: { width: 44, height: 44, borderRadius: 22 },
+  search: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
+  list: { paddingHorizontal: spacing.lg, gap: spacing.sm, paddingTop: spacing.xs },
+  thumb: { width: 42, height: 42, borderRadius: 21 },
+  thumbEmpty: { backgroundColor: 'rgba(255,255,255,0.85)', alignItems: 'center', justifyContent: 'center' },
   trailing: { alignItems: 'flex-end', gap: 4 },
   date: { fontSize: 11 },
 });

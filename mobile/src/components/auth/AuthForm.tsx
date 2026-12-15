@@ -1,93 +1,34 @@
-import { useEffect, useId, useState, type ReactNode, type Ref } from 'react';
-import {
-  ActivityIndicator,
-  Image,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-  type TextInputInstance,
-  type TextInputProps,
-} from 'react-native';
+import { useEffect, useState, type ReactNode, type Ref } from 'react';
+import { Image, Platform, Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance, type TextInputProps } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Svg, { Defs, LinearGradient as SvgLinear, Rect, Stop } from 'react-native-svg';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import { useBackgroundBlurTarget } from '../glass/BlurTargets';
-import { GlassLayer } from '../glass/GlassLayer';
-import { PressableScale } from '../glass/PressableScale';
-import { brand, fonts, radius, spacing } from '@/theme/tokens';
+import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { GlassButton } from '../glass/GlassButton';
+import { brand, fonts, spacing } from '@/theme/tokens';
 
 /*
- * Formulário das telas de entrada (login e criar conta): rótulo acima do campo, campo em pílula escura com
- * ícone à esquerda e borda iluminada no canto superior esquerdo (que fica verde no foco), e botão em pílula de
- * vidro verde translúcido.
+ * Formulário das telas de entrada (login e criar conta): rótulo acima do campo, campo em bloco escuro (como no
+ * perfil) com ícone à esquerda e borda que fica verde no foco, e o botão verde padrão do app.
  */
 
 const FIELD_HEIGHT = 54;
-const PLACEHOLDER = '#7C817E';
+const PLACEHOLDER = '#A3ABA6';
 const ICON = '#9AA19D';
 
-/** Contorno da pílula em degradê (só a linha: o miolo fica livre para o vidro translúcido aparecer). */
-function GradientStroke({ width, stops }: { width: number; stops: readonly { offset: number; color: string; opacity: number }[] }) {
-  const id = `stroke${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
-  const h = FIELD_HEIGHT;
-  return (
-    <Svg pointerEvents="none" width={width} height={h} style={StyleSheet.absoluteFill}>
-      <Defs>
-        <SvgLinear id={id} x1="0" y1="0" x2="1" y2="1">
-          {stops.map((s) => (
-            <Stop key={s.offset} offset={s.offset} stopColor={s.color} stopOpacity={s.opacity} />
-          ))}
-        </SvgLinear>
-      </Defs>
-      <Rect x={0.5} y={0.5} width={width - 1} height={h - 1} rx={(h - 1) / 2} fill="none" stroke={`url(#${id})`} strokeWidth={1} />
-    </Svg>
-  );
-}
-
-const IDLE_STROKE = [
-  { offset: 0, color: '#FFFFFF', opacity: 0.32 },
-  { offset: 0.55, color: '#FFFFFF', opacity: 0.08 },
-  { offset: 1, color: '#FFFFFF', opacity: 0.14 },
-] as const;
-const FOCUS_STROKE = [
-  { offset: 0, color: brand.accentBright, opacity: 1 },
-  { offset: 1, color: brand.accent, opacity: 0.35 },
-] as const;
-const ERROR_STROKE = [
-  { offset: 0, color: '#FF8A8A', opacity: 1 },
-  { offset: 1, color: '#F05D5D', opacity: 0.35 },
-] as const;
-
 /**
- * Moldura do campo: vidro Liquid Glass translúcido (fundo desfocado atrás), contorno em degradê claro e, por
- * cima, um contorno verde que aparece no foco (ou vermelho com erro).
+ * Moldura do campo no estilo dos blocos do perfil: bloco escuro translúcido de cantos arredondados, com borda
+ * fina que acende em verde no foco (ou vermelha com erro).
  */
 function FieldFrame({ active, error, children }: { active: boolean; error?: boolean; children: ReactNode }) {
-  const bg = useBackgroundBlurTarget();
-  const [width, setWidth] = useState(0);
   const p = useSharedValue(0);
   useEffect(() => {
-    p.value = withTiming(active || error ? 1 : 0, { duration: 200 });
+    p.set(withTiming(active || error ? 1 : 0, { duration: 200 }));
   }, [active, error, p]);
-  const glow = useAnimatedStyle(() => ({ opacity: p.value }));
-
-  return (
-    <View style={styles.frame} onLayout={(e) => setWidth(Math.round(e.nativeEvent.layout.width))}>
-      <GlassLayer key={bg?.key} radius={FIELD_HEIGHT / 2} tone="field" rim={false} blur={18} blurTarget={bg?.target} />
-      {width > 0 ? (
-        <>
-          <GradientStroke width={width} stops={IDLE_STROKE} />
-          <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, glow]}>
-            <GradientStroke width={width} stops={error ? ERROR_STROKE : FOCUS_STROKE} />
-          </Animated.View>
-        </>
-      ) : null}
-      <View style={styles.inner}>{children}</View>
-    </View>
-  );
+  const on = error ? brand.danger : brand.accent;
+  const style = useAnimatedStyle(() => ({
+    borderColor: interpolateColor(p.value, [0, 1], ['rgba(255,255,255,0.14)', on]),
+    backgroundColor: interpolateColor(p.value, [0, 1], ['rgba(255,255,255,0.06)', error ? 'rgba(240,93,93,0.08)' : 'rgba(35,167,99,0.12)']),
+  }));
+  return <Animated.View style={[styles.frame, style]}>{children}</Animated.View>;
 }
 
 export interface AuthFieldProps extends TextInputProps {
@@ -174,17 +115,9 @@ export function AuthPressField({
   );
 }
 
-/** Botão principal: pílula de vidro verde translúcido, com o fundo desfocado atrás. */
+/** Botão principal: o mesmo botão verde do resto do app. */
 export function AuthButton({ title, onPress, loading }: { title: string; onPress: () => void; loading?: boolean }) {
-  const bg = useBackgroundBlurTarget();
-  return (
-    <PressableScale onPress={onPress} disabled={loading} accessibilityRole="button" accessibilityState={{ busy: !!loading }}>
-      <View style={styles.button}>
-        <GlassLayer key={bg?.key} radius={FIELD_HEIGHT / 2} tone="accentGlass" blur={18} blurTarget={bg?.target} />
-        {loading ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.buttonText}>{title}</Text>}
-      </View>
-    </PressableScale>
-  );
+  return <GlassButton title={title} onPress={onPress} loading={loading} />;
 }
 
 /** Título grande centralizado com subtítulo (o título pode ser um texto ou um componente, como o BrandTitle). */
@@ -197,50 +130,64 @@ export function AuthTitle({ title, subtitle }: { title: ReactNode; subtitle: str
   );
 }
 
-/*
- * Nome do app em letras de carimbo: "MEU" pequeno no alto à esquerda e "PLANTIO" grande embaixo, cada letra
- * um pouco torta e fora da linha, como se tivesse sido carimbada à mão.
- */
-const STAMP_TOP = [
-  { c: 'M', rotate: -4, y: 1 },
-  { c: 'E', rotate: 3, y: -2 },
-  { c: 'U', rotate: -2, y: 2 },
-];
-const STAMP_MAIN = [
-  { c: 'P', rotate: -5, y: 3 },
-  { c: 'L', rotate: 3, y: -5 },
-  { c: 'A', rotate: -2, y: 2 },
-  { c: 'N', rotate: 4, y: -3 },
-  { c: 'T', rotate: -3, y: 4 },
-  { c: 'I', rotate: 2, y: -4 },
-  { c: 'O', rotate: -4, y: 1, logo: true }, // o O é o logo do MeuPlantio
-];
-
 /** Logo nas cores originais, com a mesma textura de carimbo gasto das letras (gerado a partir de logo.png). */
 const logoStamp = require('../../../assets/images/logo-stamp.png');
 
-/** Nome MeuPlantio no estilo carimbo (leitores de tela leem "MeuPlantio"). */
+/** Texto do selo: "MEU PLANTIO" duas vezes em volta do logo, com um ponto entre as repetições. */
+const RING_TEXT = 'MEU PLANTIO';
+/** Graus por unidade de largura de letra (o texto de cada arco ocupa uns 145°). */
+const DEG_PER_UNIT = 13.6;
+const LOGO = 160; // logo no centro
+// O miolo em espiral fica um pouco abaixo do centro da imagem (a folha de cima é maior): sobe o logo para o miolo
+// ficar no centro do círculo de texto
+const LOGO_SHIFT = -LOGO * 0.047;
+const RING_FONT = 20;
+const RING_RADIUS = LOGO / 2 + 18; // raio da linha do texto (centro das letras)
+const CHAR_BOX = 28; // caixa de cada letra (centralizada no ponto do círculo)
+const BRAND_SIZE = (RING_RADIUS + CHAR_BOX / 2) * 2;
+
+/**
+ * Letras do selo redondo, como num carimbo: o texto corre sempre no sentido horário, com as letras de pé para fora.
+ * O primeiro "MEU PLANTIO" fica centralizado em cima e o segundo embaixo (de cabeça para baixo, seguindo o círculo).
+ * Espaços e o I ocupam menos que as outras letras; cada letra ganha um leve desvio, como se tivesse sido carimbada à mão.
+ */
+const RING_CHARS = (() => {
+  const weight = (c: string) => (c === ' ' ? 0.9 : c === 'I' ? 0.6 : c === 'M' ? 1.2 : 1);
+  const chars = [...RING_TEXT];
+  const span = chars.reduce((sum, c) => sum + weight(c), 0) * DEG_PER_UNIT;
+  const arc = (center: number, seed: number) => {
+    let acc = 0;
+    return chars.map((c, i) => {
+      const w = weight(c) * DEG_PER_UNIT;
+      const angle = center + acc + w / 2 - span / 2;
+      acc += w;
+      const k = i + seed;
+      return { c, angle, tilt: ((k * 37) % 7) - 3, lift: ((k * 53) % 5) - 2 };
+    });
+  };
+  const dot = (angle: number) => ({ c: '•', angle, tilt: 0, lift: 0 });
+  return [...arc(0, 0), dot(90), ...arc(180, 11), dot(270)];
+})();
+
+/** Marca do app: logo grande em carimbo num selo com "MEU PLANTIO • MEU PLANTIO •" em volta (leitores de tela: "MeuPlantio"). */
 export function BrandTitle() {
   return (
     <View accessible accessibilityRole="header" accessibilityLabel="MeuPlantio" style={styles.brand}>
-      <View style={[styles.brandRow, styles.brandTop]}>
-        {STAMP_TOP.map((l, i) => (
-          <Text key={i} style={[styles.stampSmall, { transform: [{ translateY: l.y }, { rotate: l.rotate + 'deg' }] }]}>
+      {RING_CHARS.map((l, i) =>
+        l.c === ' ' ? null : (
+          <Text
+            key={i}
+            style={[
+              styles.ringChar,
+              // Gira até o ângulo da letra e sobe até o raio: a letra fica de pé para fora do círculo
+              { transform: [{ rotate: l.angle + 'deg' }, { translateY: -(RING_RADIUS + l.lift) }, { rotate: l.tilt + 'deg' }] },
+            ]}
+          >
             {l.c}
           </Text>
-        ))}
-      </View>
-      <View style={styles.brandRow}>
-        {STAMP_MAIN.map((l, i) =>
-          l.logo ? (
-            <Image key={i} source={logoStamp} style={[styles.stampLogo, { transform: [{ translateY: l.y }, { rotate: l.rotate + 'deg' }] }]} />
-          ) : (
-            <Text key={i} style={[styles.stampBig, { transform: [{ translateY: l.y }, { rotate: l.rotate + 'deg' }] }]}>
-              {l.c}
-            </Text>
-          ),
-        )}
-      </View>
+        ),
+      )}
+      <Image source={logoStamp} style={styles.brandLogo} />
     </View>
   );
 }
@@ -265,34 +212,34 @@ export const authStyles = StyleSheet.create({
 const styles = StyleSheet.create({
   group: { gap: spacing.sm },
   label: { color: '#FFFFFF', fontFamily: fonts.semibold, fontSize: 13 },
-  frame: { height: FIELD_HEIGHT, borderRadius: radius.pill, padding: 1 },
-  inner: {
-    flex: 1,
+  frame: {
+    height: FIELD_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 18,
-    borderRadius: radius.pill,
+    paddingHorizontal: 16,
+    borderRadius: 18,
+    borderWidth: 1,
   },
   input: { flex: 1, color: '#FFFFFF', fontFamily: fonts.regular, fontSize: 14, paddingVertical: 0 },
   // O TextInput do Android tem ~4dp de padding interno; alinha o texto do seletor com os inputs.
   pressText: { includeFontPadding: false, paddingLeft: Platform.OS === 'android' ? 4 : 0 },
-  error: { color: brand.danger, fontFamily: fonts.regular, fontSize: 12, marginLeft: 18 },
-  button: {
-    height: FIELD_HEIGHT,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  buttonText: { color: '#FFFFFF', fontFamily: fonts.semibold, fontSize: 15 },
+  error: { color: brand.danger, fontFamily: fonts.regular, fontSize: 12, marginLeft: 6 },
   titleWrap: { alignItems: 'center', gap: spacing.xs },
-  brand: { alignItems: 'flex-start', marginBottom: spacing.xs },
-  brandRow: { flexDirection: 'row', alignItems: 'flex-end' },
-  brandTop: { marginLeft: 5, marginBottom: -8 },
-  stampSmall: { color: '#F3F6F1', fontFamily: fonts.stamp, fontSize: 32, lineHeight: 42, marginHorizontal: 1 },
-  // Do tamanho de uma letra maiúscula, apoiado na mesma linha das letras
-  stampLogo: { width: 62, height: 62, marginLeft: 5, marginBottom: 11 },
-  stampBig: { color: '#F3F6F1', fontFamily: fonts.stamp, fontSize: 66, lineHeight: 80, marginHorizontal: 2 },
+  brand: { width: BRAND_SIZE, height: BRAND_SIZE, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.sm },
+  brandLogo: { width: LOGO, height: LOGO, transform: [{ translateY: LOGO_SHIFT }] },
+  ringChar: {
+    position: 'absolute',
+    left: BRAND_SIZE / 2 - CHAR_BOX / 2,
+    top: BRAND_SIZE / 2 - CHAR_BOX / 2,
+    width: CHAR_BOX,
+    height: CHAR_BOX,
+    color: '#F3F6F1',
+    fontFamily: fonts.stamp,
+    fontSize: RING_FONT,
+    lineHeight: CHAR_BOX,
+    textAlign: 'center',
+  },
   title: { color: '#FFFFFF', fontFamily: fonts.semibold, fontSize: 30, lineHeight: 38, textAlign: 'center' },
   subtitle: { color: '#B9BFBB', fontFamily: fonts.regular, fontSize: 13, lineHeight: 19, textAlign: 'center', maxWidth: 280 },
   footer: { color: '#D5D9D6', fontFamily: fonts.regular, fontSize: 13, textAlign: 'center' },

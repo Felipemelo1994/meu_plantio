@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { AppIcon } from '../AppIcon';
+import { LeafStamp } from '../LeafStamp';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 /** Folhas espalhadas no fundo (posições em fração da área; tamanho em px). */
@@ -48,15 +50,20 @@ export function HeroArt({ icon }: { icon?: keyof typeof Ionicons.glyphMap }) {
         ))}
       </Svg>
       {LEAVES.map((l, i) => (
-        <Ionicons
+        <LeafStamp
           key={i}
-          name="leaf"
           size={l.size}
           color="#C6F1CF"
-          style={{ position: 'absolute', left: l.x * w - l.size / 2, top: l.y * h - l.size / 2, opacity: l.opacity, transform: [{ rotate: `${l.rotate}deg` }] }}
+          style={{
+            position: 'absolute',
+            left: l.x * w - l.size / 2,
+            top: l.y * h - l.size / 2,
+            opacity: l.opacity,
+            transform: [{ rotate: `${l.rotate}deg` }],
+          }}
         />
       ))}
-      {icon ? <Ionicons name={icon} size={210} color="#C6F1CF" style={[styles.icon, { top: h * 0.12 }]} /> : null}
+      {icon ? <AppIcon name={icon} size={210} color="#C6F1CF" style={[styles.icon, { top: h * 0.12 }]} /> : null}
     </View>
   );
 }

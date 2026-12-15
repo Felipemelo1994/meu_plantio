@@ -28,7 +28,8 @@ const dark = {
   text: '#FFFFFF',
   textSecondary: '#C7C7CC',
   textMuted: '#8E8E93',
-  placeholder: '#5E5E63',
+  /** Placeholder dos campos: claro o bastante para ler sobre o vidro escuro, mas abaixo do texto digitado. */
+  placeholder: '#A3ABA6',
   border: 'rgba(255,255,255,0.10)',
   hairline: 'rgba(255,255,255,0.08)',
   /** Cartões: gradiente diagonal cinza-escuro sobre preto. */

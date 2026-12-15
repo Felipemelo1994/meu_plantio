@@ -20,7 +20,10 @@ export default function RegisterScreen() {
   const set = (k: keyof typeof form) => (v: string) => setForm((f) => ({ ...f, [k]: v }));
 
   useEffect(() => {
-    api.nucleos().then(setNucleos).catch((e) => setError(e.message));
+    api
+      .nucleos()
+      .then(setNucleos)
+      .catch((e) => setError(e.message));
   }, []);
 
   const submit = async () => {
@@ -51,7 +54,14 @@ export default function RegisterScreen() {
           </Appear>
 
           <Appear index={1} style={styles.fields}>
-            <AuthField label="Nome" icon="person-outline" placeholder="Seu nome completo" value={form.name} onChangeText={set('name')} autoComplete="name" />
+            <AuthField
+              label="Nome"
+              icon="person-outline"
+              placeholder="Seu nome completo"
+              value={form.name}
+              onChangeText={set('name')}
+              autoComplete="name"
+            />
             <AuthField
               label="E-mail"
               icon="mail-outline"
@@ -66,9 +76,19 @@ export default function RegisterScreen() {
               label="Núcleo"
               value={form.nucleoId}
               onChange={set('nucleoId')}
-              options={nucleos.map((n) => ({ value: n.id, label: n.name }))}
+              options={nucleos.map((n) => ({
+                value: n.id,
+                label: n.name,
+                description: n.region ? `${n.region.label} · ${n.region.name}` : undefined,
+              }))}
               renderField={({ selectedLabel, open }) => (
-                <AuthPressField label="Núcleo" icon="business-outline" value={selectedLabel} placeholder="Selecione seu núcleo" onPress={open} />
+                <AuthPressField
+                  label="Núcleo"
+                  icon="business-outline"
+                  value={selectedLabel}
+                  placeholder="Selecione seu núcleo"
+                  onPress={open}
+                />
               )}
             />
             <AuthField

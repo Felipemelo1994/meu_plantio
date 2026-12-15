@@ -2,10 +2,8 @@ import { useEffect, useState, type ReactNode, type Ref } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance, type TextInputProps } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import { useBackgroundBlurTarget } from './BlurTargets';
-import { GlassLayer } from './GlassLayer';
 import { useTheme } from '@/theme/ThemeProvider';
-import { brand, fonts, radius, type as t } from '@/theme/tokens';
+import { brand, fonts, type as t } from '@/theme/tokens';
 
 export interface GlassInputProps extends TextInputProps {
   label: string;
@@ -16,6 +14,10 @@ export interface GlassInputProps extends TextInputProps {
   secureToggle?: boolean;
   ref?: Ref<TextInputInstance>;
 }
+
+/** Campos no estilo dos blocos do perfil: retângulo de cantos arredondados com borda fina. */
+const FIELD_HEIGHT = 58;
+const FIELD_RADIUS = 18;
 
 /** Borda e rótulo que acendem em verde suavemente no foco (ou em vermelho com erro). */
 function useFocusRing(focused: boolean, error?: string) {
@@ -28,21 +30,26 @@ function useFocusRing(focused: boolean, error?: string) {
   const active = error ? brand.danger : brand.accent;
   const box = useAnimatedStyle(() => ({
     borderColor: interpolateColor(p.value, [0, 1], [idle, active]),
-    // Por cima do vidro: um leve tom verde no foco
-    backgroundColor: interpolateColor(p.value, [0, 1], ['rgba(35,167,99,0)', 'rgba(35,167,99,0.10)']),
+    // Bloco escuro translúcido que ganha um leve tom verde no foco
+    backgroundColor: interpolateColor(p.value, [0, 1], ['rgba(255,255,255,0.06)', 'rgba(35,167,99,0.12)']),
   }));
   const label = useAnimatedStyle(() => ({ color: interpolateColor(p.value, [0, 1], [colors.textMuted, brand.accent]) }));
   return { box, label };
 }
 
-/** Vidro do campo: translúcido e com o fundo desfocado atrás (no Android, o gradiente de AmbientBackground). */
-function FieldGlass() {
-  const bg = useBackgroundBlurTarget();
-  return <GlassLayer key={bg?.key} radius={radius.lg} tone="clear" rim={false} blur={18} blurTarget={bg?.target} />;
-}
-
-/** Campo de vidro Liquid Glass com rótulo pequeno no topo. */
-export function GlassInput({ label, error, trailing, secureToggle, secureTextEntry, style, onFocus, onBlur, ref, ...rest }: GlassInputProps) {
+/** Campo de texto com rótulo pequeno no topo, no estilo dos blocos do perfil. */
+export function GlassInput({
+  label,
+  error,
+  trailing,
+  secureToggle,
+  secureTextEntry,
+  style,
+  onFocus,
+  onBlur,
+  ref,
+  ...rest
+}: GlassInputProps) {
   const { colors } = useTheme();
   const [focused, setFocused] = useState(false);
   const [hidden, setHidden] = useState(!!secureTextEntry || !!secureToggle);
@@ -51,8 +58,6 @@ export function GlassInput({ label, error, trailing, secureToggle, secureTextEnt
   return (
     <View style={styles.wrap}>
       <Animated.View style={[styles.box, ring.box]}>
-        {/* Vidro do campo; a borda fica no próprio campo, que acende em verde no foco */}
-        <FieldGlass />
         <View style={styles.field}>
           <Animated.Text style={[styles.label, ring.label]}>{label}</Animated.Text>
           <TextInput
@@ -108,8 +113,6 @@ export function GlassField({
   return (
     <View style={styles.wrap}>
       <Animated.View style={[styles.box, ring.box]}>
-        {/* Vidro do campo; a borda fica no próprio campo, que acende em verde no foco */}
-        <FieldGlass />
         <Pressable
           style={[styles.field, styles.pressRow]}
           onPress={onPress}
@@ -137,13 +140,13 @@ const styles = StyleSheet.create({
   wrap: { gap: 4 },
   flex: { flex: 1 },
   box: {
-    minHeight: 58,
+    minHeight: FIELD_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingLeft: 18,
-    paddingRight: 10,
+    paddingLeft: 16,
+    paddingRight: 14,
     borderWidth: 1,
-    borderRadius: radius.lg,
+    borderRadius: FIELD_RADIUS,
     borderCurve: 'continuous',
     gap: 8,
     overflow: 'hidden',
@@ -151,6 +154,7 @@ const styles = StyleSheet.create({
   field: { flex: 1, paddingVertical: 8, paddingRight: 8 },
   pressRow: { flexDirection: 'row', alignItems: 'center' },
   label: { fontFamily: fonts.medium, fontSize: 10, letterSpacing: 0.3 },
-  input: { fontFamily: fonts.regular, fontSize: 15, paddingVertical: 2, minHeight: 24 },
-  error: { color: brand.danger, marginLeft: 14 },
+  // Sem o recuo interno do TextInput do Android: o texto alinha com o dos campos de escolha
+  input: { fontFamily: fonts.regular, fontSize: 15, paddingVertical: 2, paddingHorizontal: 0, minHeight: 24 },
+  error: { color: brand.danger, marginLeft: 6 },
 });

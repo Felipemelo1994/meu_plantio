@@ -21,8 +21,8 @@ export default function TabsLayout() {
           }}
         >
           <Tabs.Screen name="index" options={{ title: 'Início' }} />
-          <Tabs.Screen name="plants" options={{ title: 'Gerenciar Plantio' }} />
           <Tabs.Screen name="scan" options={{ title: 'Escanear QR Code' }} />
+          <Tabs.Screen name="add" options={{ title: 'Adicionar planta' }} />
           <Tabs.Screen name="users" options={{ title: 'Gerenciar Usuários' }} />
           <Tabs.Screen name="settings" options={{ title: 'Preferências' }} />
         </Tabs>

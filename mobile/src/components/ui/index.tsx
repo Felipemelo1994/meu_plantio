@@ -1,6 +1,7 @@
 import { Children, isValidElement, type ReactNode } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { AppIcon, type AppIconName } from '../AppIcon';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import Animated, { Easing, FadeInDown, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -104,7 +105,7 @@ export function IconCircle({
   size = 44,
   tint,
 }: {
-  icon: keyof typeof Ionicons.glyphMap;
+  icon: AppIconName;
   color?: string;
   size?: number;
   tint?: string;
@@ -112,7 +113,7 @@ export function IconCircle({
   return (
     <View style={[styles.center, { width: size, height: size, borderRadius: size / 2 }]}>
       <GlassLayer radius={size / 2} fill={tint ? [tint, tint] : undefined} />
-      <Ionicons name={icon} size={size * 0.45} color={color} />
+      <AppIcon name={icon} size={size * 0.45} color={color} />
     </View>
   );
 }
@@ -126,12 +127,20 @@ export const statusMeta: Record<FertilizationStatus, { label: string; color: str
 
 export function StatusBadge({ status, compact }: { status: FertilizationStatus; compact?: boolean }) {
   const m = statusMeta[status];
+  // Nas listas: só o ícone na cor do status, sem a cápsula
+  if (compact) {
+    return (
+      <View accessible accessibilityLabel={m.label}>
+        <AppIcon name={m.icon} size={17} color={m.color} />
+      </View>
+    );
+  }
   return (
     <View style={styles.badge} accessibilityLabel={m.label}>
       {/* Cápsula de vidro tingida com a cor do status */}
       <GlassLayer radius={12} fill={[m.color + '33', m.color + '14']} rim={m.color + '55'} />
-      <Ionicons name={m.icon} size={12} color={m.color} />
-      {compact ? null : <Text style={[styles.badgeText, { color: m.color }]}>{m.label}</Text>}
+      <AppIcon name={m.icon} size={12} color={m.color} />
+      <Text style={[styles.badgeText, { color: m.color }]}>{m.label}</Text>
     </View>
   );
 }
@@ -261,12 +270,12 @@ export function MenuRow({
 }
 
 /* ---------- Botão-tile (ícone em cima, rótulo embaixo) ---------- */
-export function ActionTile({ icon, label, onPress }: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void }) {
+export function ActionTile({ icon, label, onPress }: { icon: AppIconName; label: string; onPress: () => void }) {
   const { colors } = useTheme();
   return (
     <PressableScale onPress={onPress} style={styles.flex} scaleTo={0.92} accessibilityRole="button" accessibilityLabel={label}>
       <GlassSurface radius={radius.md} style={styles.tile}>
-        <Ionicons name={icon} size={22} color={colors.text} />
+        <AppIcon name={icon} size={22} color={colors.text} />
         <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.tileLabel, { color: colors.textSecondary }]}>
           {label}
         </Text>

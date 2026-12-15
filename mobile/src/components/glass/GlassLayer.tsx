@@ -7,19 +7,22 @@ import type { BlurTargetRef } from './BlurTargets';
  * Tons do vidro:
  * - `regular`: vidro neutro translúcido (cartões, campos, botões secundários)
  * - `clear`: ainda mais transparente (itens dentro de outro vidro)
- * - `smoke`: vidro escurecido (barra de abas)
+ * - `smoke`: vidro escurecido
+ * - `frost`: vidro fosco claro e translúcido, com o desfoque forte aparecendo (barra de abas)
  * - `strong`: quase opaco, para texto longo por cima de conteúdo (modais sem desfoque)
  * - `modal`: translúcido como a barra, mas um pouco mais denso (modais com desfoque real)
  * - `accent` / `danger`: vidro tingido de verde / vermelho, quase opaco (orbe da barra, selos)
  * - `field`: vidro fumê translúcido (campos das telas de entrada)
  * - `accentGlass` / `dangerGlass`: o mesmo tingido, mas translúcido, com o desfoque aparecendo (botões)
  */
-export type GlassTone = 'regular' | 'clear' | 'smoke' | 'strong' | 'modal' | 'accent' | 'danger' | 'field' | 'accentGlass' | 'dangerGlass';
+export type GlassTone =
+  'regular' | 'clear' | 'smoke' | 'frost' | 'strong' | 'modal' | 'accent' | 'danger' | 'field' | 'accentGlass' | 'dangerGlass';
 
 const tones: Record<GlassTone, { fill: readonly [string, string]; sheen: number; rim: string; spec: number }> = {
   regular: { fill: ['rgba(255,255,255,0.10)', 'rgba(255,255,255,0.035)'], sheen: 0.12, rim: 'rgba(255,255,255,0.14)', spec: 0.6 },
   clear: { fill: ['rgba(255,255,255,0.06)', 'rgba(255,255,255,0.02)'], sheen: 0.1, rim: 'rgba(255,255,255,0.12)', spec: 0.5 },
   smoke: { fill: ['rgba(40,40,44,0.2)', 'rgba(28,28,31,0.14)'], sheen: 0.16, rim: 'rgba(255,255,255,0.18)', spec: 0.75 },
+  frost: { fill: ['rgba(255,255,255,0.08)', 'rgba(210,255,228,0.04)'], sheen: 0.18, rim: 'rgba(255,255,255,0.22)', spec: 0.8 },
   strong: { fill: ['rgba(46,46,50,0.94)', 'rgba(22,22,24,0.96)'], sheen: 0.1, rim: 'rgba(255,255,255,0.14)', spec: 0.55 },
   modal: { fill: ['rgba(44,44,48,0.42)', 'rgba(26,26,29,0.34)'], sheen: 0.14, rim: 'rgba(255,255,255,0.18)', spec: 0.75 },
   accent: { fill: ['rgba(75,227,143,0.88)', 'rgba(2,107,53,0.92)'], sheen: 0.28, rim: 'rgba(190,255,215,0.45)', spec: 0.9 },
@@ -68,7 +71,12 @@ export function GlassLayer({ radius: r, tone = 'regular', fill, rim, blur, blurT
       ) : null}
       <LinearGradient colors={fill ?? t.fill} start={{ x: 0.2, y: 0 }} end={{ x: 0.8, y: 1 }} style={StyleSheet.absoluteFill} />
       <LinearGradient
-        colors={[`rgba(255,255,255,${t.sheen})`, `rgba(255,255,255,${t.sheen * 0.2})`, 'rgba(255,255,255,0)', `rgba(255,255,255,${t.sheen * 0.4})`]}
+        colors={[
+          `rgba(255,255,255,${t.sheen})`,
+          `rgba(255,255,255,${t.sheen * 0.2})`,
+          'rgba(255,255,255,0)',
+          `rgba(255,255,255,${t.sheen * 0.4})`,
+        ]}
         locations={[0, 0.4, 0.72, 1]}
         style={StyleSheet.absoluteFill}
       />

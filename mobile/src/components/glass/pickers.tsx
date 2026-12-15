@@ -1,13 +1,12 @@
 import { useState, type ReactNode } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { GlassField } from './GlassInput';
-import { GlassLayer } from './GlassLayer';
 import { GlassModal } from './GlassModal';
 import { GlassButton } from './GlassButton';
 import { useTheme } from '@/theme/ThemeProvider';
-import { brand, fonts, radius, spacing } from '@/theme/tokens';
+import { brand, fonts, spacing } from '@/theme/tokens';
 import { formatDate } from '@/lib/format';
 
 export interface Option<T extends string> {
@@ -46,7 +45,12 @@ export function GlassSelect<T extends string>({
         <GlassField label={label} value={selected?.label} placeholder={placeholder} onPress={() => setOpen(true)} error={error} />
       )}
       <GlassModal visible={open} onClose={() => setOpen(false)} title={label} presentation="sheet">
-        <View style={styles.list}>
+        {/* Listas longas (ex.: os 27 estados) rolam dentro do modal */}
+        <ScrollView
+          style={options.length > 7 ? styles.scroll : undefined}
+          contentContainerStyle={styles.list}
+          showsVerticalScrollIndicator={false}
+        >
           {options.map((o) => {
             const active = o.value === value;
             return (
@@ -56,11 +60,10 @@ export function GlassSelect<T extends string>({
                   onChange(o.value);
                   setOpen(false);
                 }}
-                style={styles.option}
+                style={[styles.option, active && styles.optionActive]}
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
               >
-                {active ? <GlassLayer radius={radius.md} fill={['rgba(35,167,99,0.22)', 'rgba(35,167,99,0.08)']} rim="rgba(75,227,143,0.35)" /> : null}
                 <View style={styles.flex}>
                   <Text style={[styles.optLabel, { color: active ? brand.green : colors.text }]}>{o.label}</Text>
                   {o.description ? <Text style={[styles.optDesc, { color: colors.textMuted }]}>{o.description}</Text> : null}
@@ -69,7 +72,7 @@ export function GlassSelect<T extends string>({
               </Pressable>
             );
           })}
-        </View>
+        </ScrollView>
       </GlassModal>
     </>
   );
@@ -108,7 +111,13 @@ export function DateField({
 
   return (
     <>
-      <GlassField label={label} value={value ? formatDate(value, '/') : undefined} placeholder={placeholder} onPress={openPicker} icon="calendar-outline" />
+      <GlassField
+        label={label}
+        value={value ? formatDate(value, '/') : undefined}
+        placeholder={placeholder}
+        onPress={openPicker}
+        icon="calendar-outline"
+      />
       {Platform.OS === 'ios' ? (
         <GlassModal
           visible={open}
@@ -145,8 +154,20 @@ export function DateField({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  list: { gap: 4 },
-  option: { flexDirection: 'row', alignItems: 'center', padding: spacing.md, borderRadius: radius.md, gap: spacing.md },
+  list: { gap: spacing.sm },
+  scroll: { maxHeight: 440 },
+  // Cada opção é um bloco como os do perfil; a escolhida fica tingida de verde
+  option: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: spacing.md,
+    borderRadius: 18,
+    gap: spacing.md,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.12)',
+  },
+  optionActive: { backgroundColor: 'rgba(35,167,99,0.18)', borderColor: 'rgba(75,227,143,0.45)' },
   optLabel: { fontFamily: fonts.medium, fontSize: 15 },
   optDesc: { fontFamily: fonts.regular, fontSize: 12 },
 });

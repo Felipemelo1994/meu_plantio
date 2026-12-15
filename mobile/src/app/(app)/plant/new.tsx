@@ -1,16 +1,12 @@
 import { router } from 'expo-router';
+import { GlassHeader } from '@/components/glass';
 import { PlantForm } from '@/components/PlantForm';
-import { HeroArt, HeroTitle, SheetScreen } from '@/components/sheet';
+import { Screen } from '@/components/ui';
 import { api } from '@/lib/api';
 
 export default function NewPlantScreen() {
   return (
-    <SheetScreen
-      title="Adicionar planta"
-      heroHeight={0.34}
-      hero={<HeroArt icon="leaf" />}
-      heroContent={<HeroTitle eyebrow="Novo registro" title="Adicionar planta" subtitle="Foto, local e adubamento da muda" />}
-    >
+    <Screen header={<GlassHeader title="Adicionar Planta" />}>
       <PlantForm
         submitLabel="Adicionar"
         onSubmit={async (data) => {
@@ -18,6 +14,6 @@ export default function NewPlantScreen() {
           router.replace({ pathname: '/plant/[id]', params: { id: plant.id } });
         }}
       />
-    </SheetScreen>
+    </Screen>
   );
 }

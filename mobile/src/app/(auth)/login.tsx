@@ -1,14 +1,19 @@
 import { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, type TextInputInstance } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View, type TextInputInstance } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AmbientBackground, GlassButton, GlassModal } from '@/components/glass';
-import { AuthButton, AuthField, AuthFooter, AuthTitle, BrandTitle, authStyles } from '@/components/auth/AuthForm';
+import { AuthButton, AuthField, AuthFooter, BrandTitle, authStyles } from '@/components/auth/AuthForm';
+import { SectionTitle } from '@/components/profile/ProfileView';
+import { HeroArt } from '@/components/sheet';
 import { Appear } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
-import { spacing } from '@/theme/tokens';
+import { fonts, spacing } from '@/theme/tokens';
 
-/** Login: nome MeuPlantio em letras de carimbo (com o logo no O), e-mail e senha em campos de pílula, "Esqueceu a senha?", botão Entrar e link para criar conta. */
+/**
+ * Login no estilo do perfil: capa com o selo da marca num círculo sobreposto à base, título e apoio; abaixo, a
+ * seção "Entrar na conta" com e-mail e senha, "Esqueceu a senha?", o botão Entrar e o link para criar conta.
+ */
 export default function LoginScreen() {
   const { signIn } = useAuth();
   const insets = useSafeAreaInsets();
@@ -36,15 +41,26 @@ export default function LoginScreen() {
     <AmbientBackground>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
         <ScrollView
-          contentContainerStyle={[styles.content, { paddingTop: insets.top + 64, paddingBottom: insets.bottom + spacing.xl }]}
+          contentContainerStyle={[styles.content, { paddingTop: insets.top + spacing.lg, paddingBottom: insets.bottom + spacing.xl }]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
+          {/* Topo no estilo do perfil: capa com o selo da marca num círculo sobreposto à base, título e apoio */}
           <Appear index={0} style={styles.header}>
-            <AuthTitle title={<BrandTitle />} subtitle="Informe seu e-mail e senha para continuar" />
+            <View style={styles.cover}>
+              <HeroArt />
+            </View>
+            <View style={styles.seal}>
+              <BrandTitle />
+            </View>
+            <View style={styles.identity}>
+              <Text style={styles.title}>Bem-vindo de volta</Text>
+              <Text style={styles.about}>Informe seu e-mail e senha para continuar</Text>
+            </View>
           </Appear>
 
           <Appear index={1} style={styles.fields}>
+            <SectionTitle>Entrar na conta</SectionTitle>
             <AuthField
               label="E-mail"
               icon="mail-outline"
@@ -89,6 +105,8 @@ export default function LoginScreen() {
         visible={forgotOpen}
         onClose={() => setForgotOpen(false)}
         title="Esqueceu a senha?"
+        icon="key"
+        iconColor="#EFA000"
         description="Peça ao coordenador regional do seu núcleo para redefinir sua senha em Gerenciar Usuários."
         actions={<GlassButton style={styles.flex} title="Entendi" onPress={() => setForgotOpen(false)} />}
       />
@@ -96,10 +114,29 @@ export default function LoginScreen() {
   );
 }
 
+/** Círculo do selo da marca (o selo tem 224 de diâmetro). */
+const SEAL = 240;
+
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  header: { alignItems: 'center', gap: spacing.lg },
-  content: { flexGrow: 1, paddingHorizontal: spacing.xl, gap: spacing.xxl },
+  header: { alignItems: 'center' },
+  cover: { alignSelf: 'stretch', height: 170, borderRadius: 28, overflow: 'hidden' },
+  // Círculo escuro com anel claro (como a foto do perfil), do tamanho do selo
+  seal: {
+    width: SEAL,
+    height: SEAL,
+    borderRadius: SEAL / 2,
+    marginTop: -SEAL / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#0B1A11',
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,0.35)',
+  },
+  identity: { alignItems: 'center', gap: spacing.sm, marginTop: spacing.md },
+  title: { color: '#fff', fontFamily: fonts.semibold, fontSize: 26, lineHeight: 34, textAlign: 'center' },
+  about: { color: 'rgba(255,255,255,0.6)', fontFamily: fonts.regular, fontSize: 13, lineHeight: 19, textAlign: 'center' },
+  content: { flexGrow: 1, paddingHorizontal: spacing.lg, gap: spacing.xl },
   fields: { gap: spacing.lg },
   forgot: { alignSelf: 'flex-end', marginTop: -spacing.xs },
   actions: { gap: spacing.md },

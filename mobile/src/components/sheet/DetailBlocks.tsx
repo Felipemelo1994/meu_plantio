@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { AppIcon, type AppIconName } from '../AppIcon';
 import { GlassLayer } from '../glass/GlassLayer';
 import { brand, fonts, spacing } from '@/theme/tokens';
 
 export interface SideTile {
   /** Ícone no alto (opcional). */
-  icon?: keyof typeof Ionicons.glyphMap;
+  icon?: AppIconName;
   caption?: string;
   value: string;
   sub?: string;
@@ -31,9 +32,10 @@ function Tile({ tile, style }: { tile: SideTile; style: object }) {
   return (
     <View style={[styles.tile, style]}>
       <GlassLayer radius={24} tone="regular" />
-      {tile.icon ? <Ionicons name={tile.icon} size={18} color={brand.accentBright} /> : null}
+      {tile.icon ? <AppIcon name={tile.icon} size={18} color={brand.accentBright} /> : null}
       {tile.caption ? <Text style={styles.caption}>{tile.caption}</Text> : null}
-      <Text style={styles.value} numberOfLines={1} adjustsFontSizeToFit>
+      {/* Números ficam grandes; palavras (ex.: "Coord.", "Jardim") usam um tamanho menor para caber inteiras */}
+      <Text style={[styles.value, tile.value.length > 3 && styles.valueWord]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
         {tile.value}
       </Text>
       {tile.sub ? (
@@ -65,7 +67,7 @@ export function DetailTitle({
         </Text>
         {seal ? (
           <View style={[styles.seal, { backgroundColor: seal.color }]} accessibilityLabel={seal.label}>
-            <Ionicons name={seal.icon} size={12} color="#06110A" />
+            <AppIcon name={seal.icon} size={12} color="#06110A" />
           </View>
         ) : null}
       </View>
@@ -80,11 +82,25 @@ export const DETAIL_IMAGE = 160;
 
 const styles = StyleSheet.create({
   stack: { height: 196, alignItems: 'center', paddingTop: spacing.xs },
-  tile: { position: 'absolute', top: 34, width: 104, height: 116, borderRadius: 24, alignItems: 'center', justifyContent: 'center', gap: 2, paddingHorizontal: 8 },
-  left: { left: '50%', marginLeft: -170, transform: [{ rotate: '-9deg' }], paddingRight: 26 },
-  right: { left: '50%', marginLeft: 66, transform: [{ rotate: '9deg' }], paddingLeft: 26 },
-  caption: { color: brand.sage, fontFamily: fonts.medium, fontSize: 11, lineHeight: 15 },
-  value: { color: '#fff', fontFamily: fonts.semibold, fontSize: 26, lineHeight: 32 },
+  /*
+   * Cartões ao lado da imagem (170 de largura, de -85 a +85 do centro): cada um entra 17 por baixo dela.
+   * O recuo do lado da imagem compensa essa parte escondida, para o texto ficar no meio da parte visível.
+   */
+  tile: {
+    position: 'absolute',
+    top: 34,
+    width: 112,
+    height: 116,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  left: { left: '50%', marginLeft: -180, transform: [{ rotate: '-9deg' }], paddingLeft: 8, paddingRight: 25 },
+  right: { left: '50%', marginLeft: 68, transform: [{ rotate: '9deg' }], paddingLeft: 25, paddingRight: 8 },
+  caption: { color: brand.sage, fontFamily: fonts.medium, fontSize: 11, lineHeight: 15, textAlign: 'center' },
+  value: { color: '#fff', fontFamily: fonts.semibold, fontSize: 26, lineHeight: 32, textAlign: 'center', alignSelf: 'stretch' },
+  valueWord: { fontSize: 18, lineHeight: 26 },
   frame: {
     padding: 4,
     borderRadius: 36,
