@@ -13,13 +13,6 @@ import { currentUser, requireAuth, requireRole } from '../middleware/auth';
 
 const { nucleos, users, plants, fertilizations, bugReports } = schema;
 
-/* ---------- Núcleos (público: usado em "Criar conta") ---------- */
-export const nucleosRouter = Router();
-
-nucleosRouter.get('/', async (_req, res) => {
-  res.json(await db.select({ id: nucleos.id, name: nucleos.name }).from(nucleos).orderBy(asc(nucleos.name)));
-});
-
 /* ---------- Preferências ---------- */
 export const preferencesRouter = Router();
 preferencesRouter.use(requireAuth);
@@ -59,7 +52,7 @@ bugsRouter.post('/', async (req, res) => {
   res.status(201).json(bug);
 });
 
-bugsRouter.get('/', requireRole('COORDENADOR_REGIONAL'), async (_req, res) => {
+bugsRouter.get('/', requireRole('COORDENADOR_GERAL', 'COORDENADOR_REGIONAL'), async (_req, res) => {
   res.json(
     await db.query.bugReports.findMany({ with: { user: { columns: { name: true } } }, orderBy: [desc(bugReports.createdAt)] }),
   );
@@ -89,6 +82,104 @@ dashboardRouter.get('/', async (req, res) => {
     fertilized: { count: counts.ADUBADA, percent: pct(counts.ADUBADA) },
     near: { count: counts.PROXIMA, percent: pct(counts.PROXIMA) },
     notFertilized: { count: counts.NAO_ADUBADA, percent: pct(counts.NAO_ADUBADA) },
+  });
+});
+
+/**
+ * Estatísticas do plantio do núcleo (painel aberto ao tocar no cartão de adubamento): totais, status, plantas
+ * atrasadas e as que vencem logo, os últimos 6 meses, espécies, quem mais plantou e quem mais adubou.
+ */
+dashboardRouter.get('/stats', async (req, res) => {
+  const me = currentUser(req);
+  const nucleo = await db.query.nucleos.findFirst({ where: eq(nucleos.id, me.nucleoId) });
+  if (!nucleo) throw notFound('Núcleo');
+  const all = await db.query.plants.findMany({
+    where: eq(plants.nucleoId, me.nucleoId),
+    columns: { id: true, species: true, planterName: true, plantedAt: true, photoUrl: true, latitude: true, status: true, finishReason: true },
+    with: { fertilizations: { columns: { date: true, registeredById: true }, orderBy: [desc(fertilizations.date)] } },
+  });
+  const members = await db.query.users.findMany({
+    where: eq(users.nucleoId, me.nucleoId),
+    columns: { id: true, name: true, avatarUrl: true, role: true },
+  });
+
+  const now = new Date();
+  const DAY = 24 * 60 * 60 * 1000;
+  const period = nucleo.fertilizationPeriodMonths;
+  const active = all.filter((p) => p.status === 'ATIVA');
+  const counts = { ADUBADA: 0, PROXIMA: 0, NAO_ADUBADA: 0 };
+  const overdue: { id: string; species: string; photoUrl: string | null; days: number | null }[] = [];
+  const upcoming: { id: string; species: string; photoUrl: string | null; days: number }[] = [];
+  for (const p of active) {
+    const { status, nextDueAt } = computeStatus(p.fertilizations[0]?.date, period, now);
+    counts[status]++;
+    const base = { id: p.id, species: p.species, photoUrl: p.photoUrl };
+    if (status === 'NAO_ADUBADA') overdue.push({ ...base, days: nextDueAt ? Math.floor((now.getTime() - nextDueAt.getTime()) / DAY) : null });
+    // Vencem nos próximos 30 dias
+    else if (nextDueAt && nextDueAt.getTime() - now.getTime() <= 30 * DAY)
+      upcoming.push({ ...base, days: Math.ceil((nextDueAt.getTime() - now.getTime()) / DAY) });
+  }
+  // Nunca adubadas primeiro, depois as mais atrasadas
+  overdue.sort((a, b) => (b.days ?? Infinity) - (a.days ?? Infinity));
+  upcoming.sort((a, b) => a.days - b.days);
+
+  const ferts = all.flatMap((p) => p.fertilizations);
+  const total = active.length;
+  const pct = (n: number) => (total ? Math.round((n / total) * 1000) / 10 : 0);
+
+  // Últimos 6 meses (o atual por último): plantios e adubações em cada um
+  const months = Array.from({ length: 6 }, (_, i) => {
+    const start = new Date(now.getFullYear(), now.getMonth() - 5 + i, 1);
+    const end = new Date(start.getFullYear(), start.getMonth() + 1, 1);
+    const inMonth = (d: Date) => d >= start && d < end;
+    return {
+      start: start.toISOString(),
+      planted: all.filter((p) => inMonth(p.plantedAt)).length,
+      fertilized: ferts.filter((f) => inMonth(f.date)).length,
+    };
+  });
+
+  const tally = <T,>(items: T[], key: (t: T) => string | null | undefined) => {
+    const m = new Map<string, number>();
+    for (const it of items) {
+      const k = key(it)?.trim();
+      if (k) m.set(k, (m.get(k) ?? 0) + 1);
+    }
+    return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count }));
+  };
+  const species = tally(active, (p) => p.species);
+  const byFert = new Map(tally(ferts, (f) => f.registeredById).map((t) => [t.name, t.count]));
+  const ages = active.map((p) => (now.getTime() - p.plantedAt.getTime()) / DAY);
+
+  res.json({
+    nucleo: { id: nucleo.id, name: nucleo.name, periodMonths: period },
+    total: all.length,
+    active: total,
+    finished: all.length - total,
+    species: species.length,
+    members: members.length,
+    withLocation: active.filter((p) => p.latitude != null).length,
+    withPhoto: active.filter((p) => p.photoUrl).length,
+    fertilized: { count: counts.ADUBADA, percent: pct(counts.ADUBADA) },
+    near: { count: counts.PROXIMA, percent: pct(counts.PROXIMA) },
+    notFertilized: { count: counts.NAO_ADUBADA, percent: pct(counts.NAO_ADUBADA) },
+    neverFertilized: active.filter((p) => !p.fertilizations.length).length,
+    fertilizations: ferts.length,
+    last30: ferts.filter((f) => now.getTime() - f.date.getTime() <= 30 * DAY).length,
+    avgAgeDays: ages.length ? Math.round(ages.reduce((a, b) => a + b, 0) / ages.length) : 0,
+    overdue: overdue.slice(0, 5),
+    overdueTotal: overdue.length,
+    upcoming: upcoming.slice(0, 5),
+    upcomingTotal: upcoming.length,
+    months,
+    topSpecies: species.slice(0, 5),
+    topPlanters: tally(all, (p) => p.planterName).slice(0, 5),
+    topMonitors: members
+      .map((u) => ({ id: u.id, name: u.name, avatarUrl: u.avatarUrl, count: byFert.get(u.id) ?? 0 }))
+      .filter((u) => u.count > 0)
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5),
+    finishReasons: tally(all.filter((p) => p.status === 'FINALIZADA'), (p) => p.finishReason).slice(0, 4),
   });
 });
 

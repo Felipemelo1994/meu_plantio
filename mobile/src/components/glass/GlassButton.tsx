@@ -1,10 +1,8 @@
-import { useState, type ReactNode } from 'react';
-import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import type { ReactNode } from 'react';
+import { ActivityIndicator, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import * as Haptics from 'expo-haptics';
-import { GlassSurface, NATIVE_LIQUID_GLASS } from './GlassSurface';
-import { useTheme } from '@/theme/ThemeProvider';
-import { brand, fonts, radius } from '@/theme/tokens';
+import { PressableScale } from './PressableScale';
+import { brand, fonts } from '@/theme/tokens';
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost';
 
@@ -19,71 +17,66 @@ export interface GlassButtonProps {
   style?: StyleProp<ViewStyle>;
 }
 
-const gradients: Record<'primary' | 'danger', readonly [string, string]> = {
-  primary: [brand.greenLight, brand.greenDark],
-  danger: ['#FF8A8A', '#E25555'],
+const text: Record<Variant, string> = {
+  primary: '#FFFFFF',
+  secondary: '#FFFFFF',
+  danger: brand.danger,
+  ghost: 'rgba(255,255,255,0.65)',
 };
 
-/** Botão em cápsula com vidro líquido; encolhe levemente ao toque (como nos controles do iOS 26). */
+/**
+ * Botão no estilo dos blocos do perfil: retângulo de cantos arredondados com borda fina.
+ * `primary`: degradê verde (como os medidores); `secondary`: bloco escuro translúcido; `danger`: bloco
+ * tingido de vermelho com o texto vermelho; `ghost`: só o texto. Afunda com mola ao toque.
+ */
 export function GlassButton({ title, onPress, variant = 'primary', icon, loading, disabled, size = 'md', style }: GlassButtonProps) {
-  const { colors } = useTheme();
-  const [scale] = useState(() => new Animated.Value(1));
-  const animate = (to: number) => Animated.spring(scale, { toValue: to, useNativeDriver: true, speed: 40, bounciness: 8 }).start();
-
-  const filled = variant === 'primary' || variant === 'danger';
-  const textColor = filled ? '#FFFFFF' : variant === 'ghost' ? colors.textSecondary : brand.green;
-  const height = size === 'sm' ? 40 : 50;
+  const height = size === 'sm' ? 42 : 52;
+  const radius = size === 'sm' ? 14 : 18;
+  const color = text[variant];
 
   return (
-    <Animated.View style={[{ transform: [{ scale }], opacity: disabled ? 0.5 : 1 }, style]}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ disabled: !!disabled, busy: !!loading }}
-        disabled={disabled || loading}
-        onPressIn={() => animate(0.96)}
-        onPressOut={() => animate(1)}
-        onPress={() => {
-          Haptics.selectionAsync().catch(() => {});
-          onPress?.();
-        }}
-      >
-        <GlassSurface
-          radius={radius.pill}
-          interactive
-          flat={variant === 'ghost'}
-          tintColor={filled && NATIVE_LIQUID_GLASS ? (variant === 'danger' ? '#E25555' : brand.green) : undefined}
-          style={[styles.base, { height }, variant === 'secondary' && { borderWidth: 1.5, borderColor: brand.green }]}
-        >
-          {filled && !NATIVE_LIQUID_GLASS ? (
-            <View style={[StyleSheet.absoluteFill, styles.clip]}>
-              <LinearGradient colors={gradients[variant]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
-              <LinearGradient
-                colors={['rgba(255,255,255,0.45)', 'rgba(255,255,255,0)']}
-                start={{ x: 0.5, y: 0 }}
-                end={{ x: 0.5, y: 0.55 }}
-                style={StyleSheet.absoluteFill}
-              />
-            </View>
-          ) : null}
-          {loading ? (
-            <ActivityIndicator color={textColor} />
-          ) : (
-            <View style={styles.row}>
-              {icon}
-              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={[styles.text, { color: textColor, fontSize: size === 'sm' ? 13 : 15 }]}>
-                {title}
-              </Text>
-            </View>
-          )}
-        </GlassSurface>
-      </Pressable>
-    </Animated.View>
+    <PressableScale
+      style={style}
+      onPress={onPress}
+      disabled={disabled || loading}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: !!disabled, busy: !!loading }}
+    >
+      <View style={[styles.base, { height, borderRadius: radius }, variant !== 'ghost' && styles[variant], disabled && styles.disabled]}>
+        {variant === 'primary' ? (
+          <LinearGradient
+            colors={[brand.accent, brand.accentDeep]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={[StyleSheet.absoluteFill, { borderRadius: radius }]}
+          />
+        ) : null}
+        {loading ? (
+          <ActivityIndicator color={color} />
+        ) : (
+          <View style={styles.row}>
+            {icon}
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
+              style={[styles.text, { color, fontSize: size === 'sm' ? 13 : 15 }]}
+            >
+              {title}
+            </Text>
+          </View>
+        )}
+      </View>
+    </PressableScale>
   );
 }
 
 const styles = StyleSheet.create({
-  base: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 },
-  clip: { borderRadius: radius.pill, overflow: 'hidden' },
+  base: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18, overflow: 'hidden' },
+  primary: { borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.22)' },
+  secondary: { backgroundColor: 'rgba(255,255,255,0.06)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.14)' },
+  danger: { backgroundColor: 'rgba(240,93,93,0.12)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(240,93,93,0.4)' },
+  disabled: { opacity: 0.5 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: '100%' },
-  text: { fontFamily: fonts.semibold },
+  text: { fontFamily: fonts.semibold, letterSpacing: 0.2 },
 });

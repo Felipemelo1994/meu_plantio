@@ -1,21 +1,33 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import { AppIcon } from './AppIcon';
 import { DateField, GlassButton, GlassInput, GlassModal, GlassSelect } from './glass';
+import { LocationField } from './LocationField';
 import { PhotoPicker } from './PhotoPicker';
-import { PlantMap } from './PlantMap';
+import { CoverHeader, SectionTitle } from './profile/ProfileView';
 import { statusMeta } from './ui';
 import { api, type Plant, type PlantInput, type User } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { formatDate } from '@/lib/format';
 import { useTheme } from '@/theme/ThemeProvider';
-import { brand, fonts, radius, spacing, type as t } from '@/theme/tokens';
+import { brand, fonts, spacing, type as t } from '@/theme/tokens';
 
 type Fert = 'SIM' | 'NAO';
 
-/** Formulário "Adicionar planta" / "Editar planta" (V2.0 "Android Small - 31" + V1.0 18/20/29). */
-export function PlantForm({ initial, submitLabel, onSubmit }: { initial?: Plant; submitLabel: string; onSubmit: (data: PlantInput) => Promise<void> }) {
+/**
+ * Formulário "Adicionar planta" / "Editar planta" no estilo do perfil: topo com a foto no anel sobre a capa e
+ * os campos em seções (Planta, Adubamento e Localização).
+ */
+export function PlantForm({
+  initial,
+  submitLabel,
+  onSubmit,
+}: {
+  initial?: Plant;
+  submitLabel: string;
+  onSubmit: (data: PlantInput) => Promise<void>;
+}) {
   const { user } = useAuth();
   const { colors } = useTheme();
   const isEdit = !!initial;
@@ -33,7 +45,6 @@ export function PlantForm({ initial, submitLabel, onSubmit }: { initial?: Plant;
   );
   const [address, setAddress] = useState(initial?.address ?? '');
   const [monitors, setMonitors] = useState<User[]>([]);
-  const [locating, setLocating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -44,32 +55,6 @@ export function PlantForm({ initial, submitLabel, onSubmit }: { initial?: Plant;
       .then((all) => setMonitors(all.filter((u) => u.nucleoId === user?.nucleoId)))
       .catch(() => {});
   }, [user?.nucleoId]);
-
-  const registerLocation = async () => {
-    setLocating(true);
-    setError(null);
-    try {
-      const perm = await Location.requestForegroundPermissionsAsync();
-      if (!perm.granted) throw new Error('Permita o acesso à localização para registrar o local.');
-      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-      const c = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
-      setCoords(c);
-      await fillAddress(c);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Não foi possível obter a localização');
-    } finally {
-      setLocating(false);
-    }
-  };
-
-  const fillAddress = async (c: { latitude: number; longitude: number }) => {
-    try {
-      const [place] = await Location.reverseGeocodeAsync(c);
-      if (place) setAddress([place.street, place.streetNumber, place.district, place.city].filter(Boolean).join(', '));
-    } catch {
-      /* geocodificação reversa é opcional */
-    }
-  };
 
   const submit = async () => {
     if (species.trim().length < 2) return setError('Informe o nome da espécie');
@@ -101,8 +86,27 @@ export function PlantForm({ initial, submitLabel, onSubmit }: { initial?: Plant;
 
   return (
     <View style={styles.wrap}>
-      <PhotoPicker uri={photo} onPick={setPhoto} />
+      {/* Topo no estilo do perfil: a foto (toque para escolher) no anel sobre a capa, e o nome que vai sendo digitado */}
+      <CoverHeader
+        image={<PhotoPicker uri={photo} onPick={setPhoto} size={112} />}
+        title={species.trim() || (isEdit ? 'Editar planta' : 'Nova planta')}
+        meta={[
+          { icon: 'calendar', color: brand.warning, text: `Plantada em ${formatDate(plantedAt.toISOString())}` },
+          // Na edição, o status atual da planta; ao adicionar, o escolhido no formulário
+          initial
+            ? {
+                icon: statusMeta[initial.fertilizationStatus].icon,
+                color: statusMeta[initial.fertilizationStatus].color,
+                text: statusMeta[initial.fertilizationStatus].label,
+              }
+            : fertilized === 'SIM'
+              ? { icon: statusMeta.ADUBADA.icon, color: statusMeta.ADUBADA.color, text: 'Adubada' }
+              : { icon: statusMeta.NAO_ADUBADA.icon, color: statusMeta.NAO_ADUBADA.color, text: 'Não adubada' },
+        ]}
+        about={photo ? 'Toque na foto para trocar' : 'Toque no círculo para escolher uma foto'}
+      />
 
+      <SectionTitle>Planta</SectionTitle>
       <GlassInput label="Nome da espécie" placeholder="Ex.: Mariri Pajezinho" value={species} onChangeText={setSpecies} />
       <GlassInput label="Nome do plantador" value={planterName} onChangeText={setPlanterName} />
       <GlassSelect
@@ -117,9 +121,9 @@ export function PlantForm({ initial, submitLabel, onSubmit }: { initial?: Plant;
       {!isEdit ? (
         <>
           <View style={styles.labelRow}>
-            <Text style={[t.label, { color: colors.textSecondary }]}>Status de adubamento</Text>
+            <SectionTitle>Adubamento</SectionTitle>
             <Pressable onPress={() => setHelpOpen(true)} hitSlop={10} accessibilityLabel="O que é o status de adubamento?">
-              <Ionicons name="help-circle-outline" size={20} color={brand.green} />
+              <Ionicons name="help-circle-outline" size={22} color={brand.green} />
             </Pressable>
           </View>
           <GlassSelect<Fert>
@@ -140,33 +144,20 @@ export function PlantForm({ initial, submitLabel, onSubmit }: { initial?: Plant;
         </>
       ) : null}
 
-      <GlassInput
-        label="Localização"
-        placeholder="Endereço do local"
-        value={address}
-        onChangeText={setAddress}
-        trailing={
-          <Pressable onPress={registerLocation} disabled={locating} accessibilityRole="button" style={styles.locBtnWrap}>
-            <LinearGradient colors={[brand.greenLight, brand.greenDark]} style={styles.locBtn}>
-              <Text style={styles.locText}>{locating ? 'Buscando…' : 'Registrar local'}</Text>
-            </LinearGradient>
-          </Pressable>
-        }
+      <SectionTitle>Localização</SectionTitle>
+      <LocationField
+        coords={coords}
+        address={address}
+        onChange={(picked) => {
+          setCoords(picked.coords);
+          setAddress(picked.address);
+        }}
+        onAddressChange={setAddress}
+        onClear={() => {
+          setCoords(null);
+          setAddress('');
+        }}
       />
-      {coords ? (
-        <>
-          <PlantMap
-            {...coords}
-            onChange={(c) => {
-              setCoords(c);
-              void fillAddress(c);
-            }}
-          />
-          <Text style={[t.caption, { color: colors.textMuted }]}>
-            Latitude: {coords.latitude.toFixed(6)} · Longitude: {coords.longitude.toFixed(6)} — toque no mapa para ajustar.
-          </Text>
-        </>
-      ) : null}
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <GlassButton title={submitLabel} onPress={submit} loading={saving} style={{ marginTop: spacing.sm }} />
@@ -175,15 +166,17 @@ export function PlantForm({ initial, submitLabel, onSubmit }: { initial?: Plant;
         visible={helpOpen}
         onClose={() => setHelpOpen(false)}
         title="Status de adubamento"
+        icon="help-circle"
+        iconColor={brand.accentBright}
         actions={<GlassButton style={{ flex: 1 }} title="Fechar" onPress={() => setHelpOpen(false)} />}
       >
         <Text style={[t.body, { color: colors.textSecondary }]}>
-          O status indica se a planta está adubada, se está perto do próximo adubamento ou se precisa ser adubada, conforme o
-          período definido em Preferências.
+          O status indica se a planta está adubada, se está perto do próximo adubamento ou se precisa ser adubada, conforme o período
+          definido em Preferências.
         </Text>
         {Object.values(statusMeta).map((m) => (
           <View key={m.label} style={styles.legend}>
-            <Ionicons name={m.icon} size={18} color={m.color} />
+            <AppIcon name={m.icon} size={18} color={m.color} />
             <Text style={[t.body, { color: colors.text }]}>{m.label}</Text>
           </View>
         ))}
@@ -194,10 +187,7 @@ export function PlantForm({ initial, submitLabel, onSubmit }: { initial?: Plant;
 
 const styles = StyleSheet.create({
   wrap: { gap: spacing.md },
-  labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.xs, marginBottom: -4, paddingHorizontal: 4 },
-  locBtnWrap: { marginVertical: 6 },
-  locBtn: { paddingHorizontal: 14, height: 44, borderRadius: radius.lg - 4, alignItems: 'center', justifyContent: 'center' },
-  locText: { color: '#fff', fontFamily: fonts.semibold, fontSize: 12 },
+  labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   error: { color: brand.danger, fontFamily: fonts.medium, fontSize: 13, textAlign: 'center' },
   legend: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
 });

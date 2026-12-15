@@ -1,29 +1,45 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { asc, eq, ilike, inArray, or, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, or, type SQL } from 'drizzle-orm';
 import { db, schema } from '../db';
 import { HttpError, notFound } from '../lib/errors';
-import { currentUser, requireAuth, requireRole } from '../middleware/auth';
+import { computeStatus } from '../lib/fertilization';
+import { isGeneral, regionOfNucleo, visibleNucleoIds } from '../lib/scope';
+import { currentUser, requireAuth, requireRole, type AuthUser } from '../middleware/auth';
+import { publicRegion } from './regions';
 
-const { users, nucleos } = schema;
+const { users, nucleos, plants, fertilizations, regions } = schema;
 
 export const usersRouter = Router();
 usersRouter.use(requireAuth);
 
 type UserRow = typeof users.$inferSelect;
 type NucleoRow = typeof nucleos.$inferSelect;
+type RegionRow = typeof regions.$inferSelect;
 
-export function publicUser(u: UserRow & { nucleo: NucleoRow }) {
+export function publicUser(u: UserRow & { nucleo: NucleoRow & { region: RegionRow } }) {
   const { passwordHash: _omit, ...rest } = u;
-  return { ...rest, nucleo: { id: u.nucleo.id, name: u.nucleo.name } };
+  return { ...rest, nucleo: { id: u.nucleo.id, name: u.nucleo.name, region: publicRegion(u.nucleo.region) } };
 }
 
 export async function findUser(where: SQL) {
-  return db.query.users.findFirst({ where, with: { nucleo: true } });
+  return db.query.users.findFirst({ where, with: { nucleo: { with: { region: true } } } });
 }
 
-const roleSchema = z.enum(['COORDENADOR_REGIONAL', 'MONITOR']);
+const roleSchema = z.enum(['COORDENADOR_GERAL', 'COORDENADOR_REGIONAL', 'MONITOR']);
+
+/**
+ * O Coordenador Regional só gerencia pessoas de núcleos da própria região e não cria Coordenador Geral;
+ * o Geral gerencia todos.
+ */
+async function assertCanManage(me: AuthUser, target: { nucleoId?: string; role?: string }) {
+  if (isGeneral(me)) return;
+  if (target.role === 'COORDENADOR_GERAL') throw new HttpError(403, 'Só o Coordenador Geral define esse cargo');
+  if (target.nucleoId && (await regionOfNucleo(target.nucleoId).catch(() => null)) !== (await regionOfNucleo(me.nucleoId))) {
+    throw new HttpError(403, 'Você só pode gerenciar pessoas da sua região');
+  }
+}
 
 const createSchema = z.object({
   name: z.string().trim().min(2, 'Informe o nome'),
@@ -36,19 +52,24 @@ const createSchema = z.object({
 
 const updateSchema = createSchema.partial();
 
-/** "Gerenciar Usuários": lista com busca por nome, cargo e núcleo. */
+/** "Gerenciar Usuários": lista com busca por nome, cargo e núcleo (o Geral vê todos; os demais, a própria região). */
 usersRouter.get('/', async (req, res) => {
+  const me = currentUser(req);
   const q = String(req.query.q ?? '').trim();
   let where: SQL | undefined;
+  if (!isGeneral(me)) {
+    const ids = await visibleNucleoIds({ kind: 'region', regionId: await regionOfNucleo(me.nucleoId) });
+    where = inArray(users.nucleoId, ids ?? []);
+  }
   if (q) {
     const conds: SQL[] = [ilike(users.name, `%${q}%`)];
     const matchingNucleos = await db.select({ id: nucleos.id }).from(nucleos).where(ilike(nucleos.name, `%${q}%`));
     if (matchingNucleos.length) conds.push(inArray(users.nucleoId, matchingNucleos.map((n) => n.id)));
-    if (/coord/i.test(q)) conds.push(eq(users.role, 'COORDENADOR_REGIONAL'));
+    if (/coord|geral|regional/i.test(q)) conds.push(inArray(users.role, ['COORDENADOR_GERAL', 'COORDENADOR_REGIONAL']));
     if (/monit/i.test(q)) conds.push(eq(users.role, 'MONITOR'));
-    where = or(...conds);
+    where = and(where, or(...conds));
   }
-  const list = await db.query.users.findMany({ where, with: { nucleo: true }, orderBy: [asc(users.name)] });
+  const list = await db.query.users.findMany({ where, with: { nucleo: { with: { region: true } } }, orderBy: [asc(users.name)] });
   res.json(list.map(publicUser));
 });
 
@@ -58,8 +79,90 @@ usersRouter.get('/:id', async (req, res) => {
   res.json(publicUser(user));
 });
 
-usersRouter.post('/', requireRole('COORDENADOR_REGIONAL'), async (req, res) => {
+const DAY = 24 * 60 * 60 * 1000;
+/** Semanas mostradas na atividade do perfil. */
+const WEEKS = 8;
+
+/** Início (segunda-feira, 0h UTC) da semana de `d`. */
+function weekStart(d: Date) {
+  const day = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  return new Date(day.getTime() - ((day.getUTCDay() + 6) % 7) * DAY);
+}
+
+/**
+ * Estatísticas do perfil: plantas que o usuário plantou (cadastrou ou acompanha como monitor), quantas ele adubou,
+ * como estão as dele e a atividade (plantios e adubações) das últimas 8 semanas.
+ */
+usersRouter.get('/:id/stats', async (req, res) => {
+  const id = String(req.params.id);
+  const user = await findUser(eq(users.id, id));
+  if (!user) throw notFound('Usuário');
+
+  const mine = await db.query.plants.findMany({
+    where: or(eq(plants.createdById, id), eq(plants.monitorId, id)),
+    with: { nucleo: true, fertilizations: { orderBy: [desc(fertilizations.date)] } },
+  });
+  const done = await db
+    .select({ plantId: fertilizations.plantId, date: fertilizations.date })
+    .from(fertilizations)
+    .where(eq(fertilizations.registeredById, id));
+  const [{ value: nucleoPlants }] = await db
+    .select({ value: count() })
+    .from(plants)
+    .where(and(eq(plants.nucleoId, user.nucleoId), eq(plants.status, 'ATIVA')));
+
+  const active = mine.filter((p) => p.status === 'ATIVA');
+  const upToDate = active.filter(
+    (p) => computeStatus(p.fertilizations[0]?.date ?? null, p.nucleo.fertilizationPeriodMonths).status === 'ADUBADA',
+  ).length;
+
+  // Espécies (sem diferenciar maiúsculas) e a mais plantada
+  const bySpecies = new Map<string, { name: string; n: number }>();
+  for (const p of mine) {
+    const key = p.species.trim().toLowerCase();
+    const cur = bySpecies.get(key) ?? { name: p.species.trim(), n: 0 };
+    cur.n++;
+    bySpecies.set(key, cur);
+  }
+  const top = [...bySpecies.values()].sort((a, b) => b.n - a.n)[0] ?? null;
+
+  // Atividade por semana (plantios e adubações) e o dia da semana com mais atividade
+  const first = new Date(weekStart(new Date()).getTime() - (WEEKS - 1) * 7 * DAY);
+  const weeks = Array.from({ length: WEEKS }, (_, i) => ({
+    start: new Date(first.getTime() + i * 7 * DAY).toISOString(),
+    planted: 0,
+    fertilized: 0,
+  }));
+  const weekdays = Array<number>(7).fill(0);
+  const track = (date: Date, kind: 'planted' | 'fertilized') => {
+    weekdays[date.getUTCDay()]++;
+    const i = Math.floor((date.getTime() - first.getTime()) / (7 * DAY));
+    if (i >= 0 && i < WEEKS) weeks[i][kind]++;
+  };
+  mine.forEach((p) => track(p.plantedAt, 'planted'));
+  done.forEach((f) => track(f.date, 'fertilized'));
+  const busiest = Math.max(...weekdays);
+  const recent = weeks.reduce((sum, w) => sum + w.planted + w.fertilized, 0);
+
+  res.json({
+    joinedAt: user.createdAt,
+    planted: mine.length,
+    active: active.length,
+    upToDate,
+    fertilizedPlants: new Set(done.map((f) => f.plantId)).size,
+    fertilizations: done.length,
+    species: bySpecies.size,
+    nucleoPlants,
+    topSpecies: top?.name ?? null,
+    bestWeekday: busiest > 0 ? weekdays.indexOf(busiest) : null,
+    perWeek: Math.round((recent / WEEKS) * 10) / 10,
+    weeks,
+  });
+});
+
+usersRouter.post('/', requireRole('COORDENADOR_GERAL', 'COORDENADOR_REGIONAL'), async (req, res) => {
   const { password, ...data } = createSchema.parse(req.body);
+  await assertCanManage(currentUser(req), data);
   const [created] = await db
     .insert(users)
     .values({ ...data, passwordHash: await bcrypt.hash(password, 10) })
@@ -71,13 +174,19 @@ usersRouter.post('/', requireRole('COORDENADOR_REGIONAL'), async (req, res) => {
 usersRouter.patch('/:id', async (req, res) => {
   const me = currentUser(req);
   const isSelf = me.id === req.params.id;
-  const isCoord = me.role === 'COORDENADOR_REGIONAL';
+  const isCoord = me.role === 'COORDENADOR_GERAL' || me.role === 'COORDENADOR_REGIONAL';
   if (!isSelf && !isCoord) throw new HttpError(403, 'Você não tem permissão para esta ação');
 
   const { password, ...data } = updateSchema.parse(req.body);
   if (!isCoord) {
     delete data.role;
     delete data.nucleoId;
+  } else {
+    const target = await db.query.users.findFirst({ where: eq(users.id, String(req.params.id)), columns: { nucleoId: true, role: true } });
+    if (!target) throw notFound('Usuário');
+    if (!isSelf) await assertCanManage(me, target);
+    // Mudar o cargo ou o núcleo também precisa caber na permissão (ex.: Regional não promove a Geral)
+    await assertCanManage(me, { nucleoId: data.nucleoId, role: data.role === target.role ? undefined : data.role });
   }
   const patch = { ...data, ...(password ? { passwordHash: await bcrypt.hash(password, 10) } : {}) };
   if (Object.keys(patch).length) {
@@ -89,9 +198,13 @@ usersRouter.patch('/:id', async (req, res) => {
   res.json(publicUser(user));
 });
 
-usersRouter.delete('/:id', requireRole('COORDENADOR_REGIONAL'), async (req, res) => {
+usersRouter.delete('/:id', requireRole('COORDENADOR_GERAL', 'COORDENADOR_REGIONAL'), async (req, res) => {
   const id = String(req.params.id);
-  if (currentUser(req).id === id) throw new HttpError(400, 'Você não pode remover a si mesmo');
+  const me = currentUser(req);
+  if (me.id === id) throw new HttpError(400, 'Você não pode remover a si mesmo');
+  const target = await db.query.users.findFirst({ where: eq(users.id, id), columns: { nucleoId: true, role: true } });
+  if (!target) throw notFound('Usuário');
+  await assertCanManage(me, target);
   const deleted = await db.delete(users).where(eq(users.id, id)).returning({ id: users.id });
   if (!deleted.length) throw notFound('Usuário');
   res.status(204).end();

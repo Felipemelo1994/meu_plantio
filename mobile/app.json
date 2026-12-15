@@ -6,7 +6,8 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#000000",
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "app.meuplantio",
@@ -24,7 +25,11 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "permissions": ["CAMERA", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION"],
+      "permissions": [
+        "CAMERA",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION"
+      ],
       "predictiveBackGestureEnabled": false
     },
     "web": {
@@ -36,12 +41,35 @@
       "expo-font",
       [
         "expo-splash-screen",
-        { "backgroundColor": "#077E41", "image": "./assets/splash-icon.png", "imageWidth": 160 }
+        {
+          "backgroundColor": "#000000",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 160
+        }
       ],
       "@react-native-community/datetimepicker",
-      ["expo-camera", { "cameraPermission": "Permita o acesso à câmera para ler o QR Code das plantas." }],
-      ["expo-location", { "locationWhenInUsePermission": "Permita o acesso à localização para registrar o local do plantio." }],
-      ["expo-image-picker", { "photosPermission": "Permita o acesso à galeria para escolher fotos das plantas." }]
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Permita o acesso à câmera para ler o QR Code das plantas."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Permita o acesso à localização para registrar o local do plantio."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Permita o acesso à galeria para escolher fotos das plantas."
+        }
+      ],
+      "expo-sqlite",
+      "expo-asset",
+      "@maplibre/maplibre-react-native",
+      "expo-status-bar"
     ],
     "experiments": {
       "typedRoutes": true

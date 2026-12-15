@@ -8,7 +8,9 @@ import { pool } from './db';
 import { authRouter } from './routes/auth';
 import { usersRouter } from './routes/users';
 import { plantsRouter } from './routes/plants';
-import { bugsRouter, dashboardRouter, nucleosRouter, preferencesRouter, uploadsRouter } from './routes/misc';
+import { bugsRouter, dashboardRouter, preferencesRouter, uploadsRouter } from './routes/misc';
+import { statsRouter } from './routes/stats';
+import { nucleosRouter, regionsRouter } from './routes/regions';
 
 export const app = express();
 
@@ -25,11 +27,13 @@ app.get('/health', async (_req, res) => {
 
 app.use('/auth', authRouter);
 app.use('/nucleos', nucleosRouter);
+app.use('/regions', regionsRouter);
 app.use('/users', usersRouter);
 app.use('/plants', plantsRouter);
 app.use('/preferences', preferencesRouter);
 app.use('/bugs', bugsRouter);
 app.use('/dashboard', dashboardRouter);
+app.use('/stats', statsRouter); // dashboard web (somente leitura)
 app.use('/uploads', uploadsRouter);
 
 app.use((_req, res) => res.status(404).json({ message: 'Rota não encontrada' }));

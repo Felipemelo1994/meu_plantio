@@ -1,17 +1,21 @@
 import { useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View, type TextInputInstance } from 'react-native';
-import { Link } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AmbientBackground, GlassButton, GlassInput, GlassModal, GlassSurface } from '@/components/glass';
+import { AmbientBackground, GlassButton, GlassModal } from '@/components/glass';
+import { AuthButton, AuthField, AuthFooter, BrandTitle, authStyles } from '@/components/auth/AuthForm';
+import { SectionTitle } from '@/components/profile/ProfileView';
+import { HeroArt } from '@/components/sheet';
+import { Appear } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
-import { useTheme } from '@/theme/ThemeProvider';
-import { brand, fonts, spacing, type as t } from '@/theme/tokens';
+import { fonts, spacing } from '@/theme/tokens';
 
-/** Login (V1.0 "Android Small - 1"): logo, e-mail, senha, esqueci minha senha e cadastro. */
+/**
+ * Login no estilo do perfil: capa com o selo da marca num círculo sobreposto à base, título e apoio; abaixo, a
+ * seção "Entrar na conta" com e-mail e senha, "Esqueceu a senha?", o botão Entrar e o link para criar conta.
+ */
 export default function LoginScreen() {
   const { signIn } = useAuth();
-  const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const passwordRef = useRef<TextInputInstance>(null);
   const [email, setEmail] = useState('');
@@ -36,20 +40,31 @@ export default function LoginScreen() {
   return (
     <AmbientBackground>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
-        <ScrollView contentContainerStyle={[styles.content, { paddingTop: insets.top + 48 }]} keyboardShouldPersistTaps="handled">
-          <View style={styles.brand}>
-            <GlassSurface radius={48} style={styles.logo}>
-              <Ionicons name="leaf" size={52} color={brand.green} />
-            </GlassSurface>
-            <Text style={[t.title, styles.appName]}>Meu Plantio</Text>
-            <Text style={[t.body, { color: colors.textMuted }]}>Gestão do plantio do seu núcleo</Text>
-          </View>
+        <ScrollView
+          contentContainerStyle={[styles.content, { paddingTop: insets.top + spacing.lg, paddingBottom: insets.bottom + spacing.xl }]}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Topo no estilo do perfil: capa com o selo da marca num círculo sobreposto à base, título e apoio */}
+          <Appear index={0} style={styles.header}>
+            <View style={styles.cover}>
+              <HeroArt />
+            </View>
+            <View style={styles.seal}>
+              <BrandTitle />
+            </View>
+            <View style={styles.identity}>
+              <Text style={styles.title}>Bem-vindo de volta</Text>
+              <Text style={styles.about}>Informe seu e-mail e senha para continuar</Text>
+            </View>
+          </Appear>
 
-          <GlassSurface radius={28} style={styles.card}>
-            <Text style={[t.heading, { color: colors.text }]}>Entrar</Text>
-            <GlassInput
+          <Appear index={1} style={styles.fields}>
+            <SectionTitle>Entrar na conta</SectionTitle>
+            <AuthField
               label="E-mail"
-              placeholder="seu@email.com"
+              icon="mail-outline"
+              placeholder="Endereço de e-mail"
               value={email}
               onChangeText={setEmail}
               autoCapitalize="none"
@@ -58,10 +73,11 @@ export default function LoginScreen() {
               returnKeyType="next"
               onSubmitEditing={() => passwordRef.current?.focus()}
             />
-            <GlassInput
+            <AuthField
               ref={passwordRef}
               label="Senha"
-              placeholder="••••••"
+              icon="lock-closed-outline"
+              placeholder="Digite sua senha"
               value={password}
               onChangeText={setPassword}
               secureToggle
@@ -69,26 +85,28 @@ export default function LoginScreen() {
               returnKeyType="go"
               onSubmitEditing={submit}
             />
-            <Text style={[styles.link, { alignSelf: 'flex-end' }]} onPress={() => setForgotOpen(true)}>
-              Esqueci minha senha
+            <Text style={[authStyles.link, styles.forgot]} onPress={() => setForgotOpen(true)} suppressHighlighting>
+              Esqueceu a senha?
             </Text>
-            {error ? <Text style={styles.error}>{error}</Text> : null}
-            <GlassButton title="Entrar" onPress={submit} loading={loading} />
-          </GlassSurface>
+          </Appear>
 
-          <Text style={[t.body, styles.footer, { color: colors.textSecondary }]}>
-            Não tem conta?{' '}
-            <Link href="/register" style={styles.link}>
-              Cadastre-se aqui
-            </Link>
-          </Text>
+          <Appear index={2} style={styles.actions}>
+            {error ? <Text style={authStyles.error}>{error}</Text> : null}
+            <AuthButton title="Entrar" onPress={submit} loading={loading} />
+          </Appear>
+
+          <Appear index={3}>
+            <AuthFooter text="Não tem uma conta?" action="Criar conta" onPress={() => router.push('/register')} />
+          </Appear>
         </ScrollView>
       </KeyboardAvoidingView>
 
       <GlassModal
         visible={forgotOpen}
         onClose={() => setForgotOpen(false)}
-        title="Esqueci minha senha"
+        title="Esqueceu a senha?"
+        icon="key"
+        iconColor="#EFA000"
         description="Peça ao coordenador regional do seu núcleo para redefinir sua senha em Gerenciar Usuários."
         actions={<GlassButton style={styles.flex} title="Entendi" onPress={() => setForgotOpen(false)} />}
       />
@@ -96,14 +114,30 @@ export default function LoginScreen() {
   );
 }
 
+/** Círculo do selo da marca (o selo tem 224 de diâmetro). */
+const SEAL = 240;
+
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  content: { padding: spacing.xl, gap: spacing.xl },
-  brand: { alignItems: 'center', gap: spacing.xs },
-  logo: { width: 96, height: 96, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.sm },
-  appName: { color: brand.green, fontSize: 30, lineHeight: 38 },
-  card: { padding: spacing.xl, gap: spacing.md },
-  link: { color: brand.green, fontFamily: fonts.semibold, fontSize: 13 },
-  error: { color: brand.danger, fontFamily: fonts.medium, fontSize: 13, textAlign: 'center' },
-  footer: { textAlign: 'center' },
+  header: { alignItems: 'center' },
+  cover: { alignSelf: 'stretch', height: 170, borderRadius: 28, overflow: 'hidden' },
+  // Círculo escuro com anel claro (como a foto do perfil), do tamanho do selo
+  seal: {
+    width: SEAL,
+    height: SEAL,
+    borderRadius: SEAL / 2,
+    marginTop: -SEAL / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#0B1A11',
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,0.35)',
+  },
+  identity: { alignItems: 'center', gap: spacing.sm, marginTop: spacing.md },
+  title: { color: '#fff', fontFamily: fonts.semibold, fontSize: 26, lineHeight: 34, textAlign: 'center' },
+  about: { color: 'rgba(255,255,255,0.6)', fontFamily: fonts.regular, fontSize: 13, lineHeight: 19, textAlign: 'center' },
+  content: { flexGrow: 1, paddingHorizontal: spacing.lg, gap: spacing.xl },
+  fields: { gap: spacing.lg },
+  forgot: { alignSelf: 'flex-end', marginTop: -spacing.xs },
+  actions: { gap: spacing.md },
 });

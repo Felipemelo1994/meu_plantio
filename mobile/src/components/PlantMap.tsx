@@ -1,5 +1,6 @@
 import { Platform, StyleSheet, View } from 'react-native';
-import MapView, { Marker, type MapPressEvent } from 'react-native-maps';
+import { Camera, Map, Marker } from '@maplibre/maplibre-react-native';
+import { interactiveProps } from './PlantLocationMap';
 import { GlassSurface } from './glass';
 import { brand, radius } from '@/theme/tokens';
 
@@ -16,18 +17,24 @@ export function PlantMap({
   height?: number;
 }) {
   if (Platform.OS === 'web') return null;
+  const editable = !!onChange;
   return (
     <GlassSurface radius={radius.lg} style={[styles.frame, { height }]}>
       <View style={[StyleSheet.absoluteFill, styles.clip]}>
-        <MapView
-          style={StyleSheet.absoluteFill}
-          region={{ latitude, longitude, latitudeDelta: 0.008, longitudeDelta: 0.008 }}
-          scrollEnabled={!!onChange}
-          zoomEnabled={!!onChange}
-          onPress={onChange ? (e: MapPressEvent) => onChange(e.nativeEvent.coordinate) : undefined}
+        <Map
+          {...interactiveProps}
+          dragPan={editable}
+          touchZoom={editable}
+          doubleTapZoom={editable}
+          doubleTapHoldZoom={editable}
+          attribution={false}
+          onPress={onChange ? (e) => onChange({ latitude: e.nativeEvent.lngLat[1], longitude: e.nativeEvent.lngLat[0] }) : undefined}
         >
-          <Marker coordinate={{ latitude, longitude }} pinColor={brand.danger} />
-        </MapView>
+          <Camera center={[longitude, latitude]} zoom={16} duration={300} />
+          <Marker lngLat={[longitude, latitude]} anchor="center">
+            <View style={styles.marker} />
+          </Marker>
+        </Map>
       </View>
     </GlassSurface>
   );
@@ -36,4 +43,5 @@ export function PlantMap({
 const styles = StyleSheet.create({
   frame: { padding: 4 },
   clip: { margin: 4, borderRadius: radius.lg - 4, overflow: 'hidden' },
+  marker: { width: 18, height: 18, borderRadius: 9, backgroundColor: brand.accentBright, borderWidth: 3, borderColor: '#08140D' },
 });

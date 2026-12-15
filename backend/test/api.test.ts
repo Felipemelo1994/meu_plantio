@@ -58,7 +58,8 @@ describe('API', () => {
   it('login do coordenador', async () => {
     const r = await api('/auth/login', { method: 'POST', json: { email: 'felipe@meuplantio.app', password: '123456' } });
     assert.equal(r.status, 200);
-    assert.equal(r.body.user.role, 'COORDENADOR_REGIONAL');
+    assert.equal(r.body.user.role, 'COORDENADOR_GERAL');
+    assert.equal(r.body.user.nucleo.region.label, '2ª Região');
     assert.equal(r.body.user.passwordHash, undefined);
     token = r.body.token;
   });
@@ -144,5 +145,62 @@ describe('API', () => {
 
   it('id inválido devolve 400 e não 500', async () => {
     assert.equal((await api('/plants/abc')).status, 400);
+  });
+});
+
+describe('regiões e núcleos', () => {
+  let regionId = '';
+  let nucleoId = '';
+  const name = `Núcleo Teste ${Date.now()}`;
+
+  it('lista pública de núcleos traz a região', async () => {
+    const r = await api('/nucleos');
+    assert.equal(r.status, 200);
+    assert.match(r.body[0].region.label, /^\d+ª Região$/);
+  });
+
+  it('coordenador geral cria região', async () => {
+    const r = await api('/regions', { method: 'POST', json: { number: 98, name: 'Região de Teste', ufs: ['ro', 'AC', 'RO'] } });
+    assert.equal(r.status, 201);
+    assert.equal(r.body.label, '98ª Região');
+    assert.deepEqual(r.body.ufs, ['RO', 'AC']);
+    regionId = r.body.id;
+  });
+
+  it('não repete o número da região', async () => {
+    const r = await api('/regions', { method: 'POST', json: { number: 98, name: 'Outra', ufs: ['AM'] } });
+    assert.equal(r.status, 409);
+  });
+
+  it('rejeita UF inválida e região sem estado', async () => {
+    assert.equal((await api('/regions', { method: 'POST', json: { number: 97, name: 'X', ufs: ['XX'] } })).status, 400);
+    assert.equal((await api('/regions', { method: 'POST', json: { number: 97, name: 'X', ufs: [] } })).status, 400);
+  });
+
+  it('cria núcleo na região', async () => {
+    const r = await api('/nucleos', { method: 'POST', json: { name, regionId } });
+    assert.equal(r.status, 201);
+    assert.equal(r.body.region.number, 98);
+    nucleoId = r.body.id;
+  });
+
+  it('não remove região com núcleos', async () => {
+    assert.equal((await api(`/regions/${regionId}`, { method: 'DELETE' })).status, 409);
+  });
+
+  it('monitor não cria região nem núcleo', async () => {
+    const saved = token;
+    token = (await api('/auth/login', { method: 'POST', json: { email: 'andre@meuplantio.app', password: '123456' } })).body.token;
+    try {
+      assert.equal((await api('/regions', { method: 'POST', json: { number: 96, name: 'X', ufs: ['AM'] } })).status, 403);
+      assert.equal((await api('/nucleos', { method: 'POST', json: { name: 'X Y', regionId } })).status, 403);
+    } finally {
+      token = saved;
+    }
+  });
+
+  it('remove o núcleo vazio e depois a região', async () => {
+    assert.equal((await api(`/nucleos/${nucleoId}`, { method: 'DELETE' })).status, 204);
+    assert.equal((await api(`/regions/${regionId}`, { method: 'DELETE' })).status, 204);
   });
 });

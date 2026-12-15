@@ -8,6 +8,20 @@
       "when": 1795212550462,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797315826107,
+      "tag": "0001_regions",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797316659428,
+      "tag": "0002_region_ufs",
+      "breakpoints": true
     }
   ]
 }
