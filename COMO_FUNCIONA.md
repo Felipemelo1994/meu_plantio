@@ -23,6 +23,8 @@ flowchart LR
   API -- grava / serve /uploads --> UP
 ```
 
+> **Atualização:** o app mobile agora guarda os dados **no próprio celular** (SQLite) e não chama mais a API; veja a seção 4.2. O diagrama e a seção 3 descrevem a API, que continua sendo usada pela versão web.
+
 - O **app roda no celular** (ou emulador). O container `mobile` só entrega o JavaScript pelo Metro.
 - O celular precisa alcançar a API e o Metro pelo **IP da máquina na rede local** (`HOST_IP` no `.env`). Esse IP entra em:
   - `EXPO_PUBLIC_API_URL` → URL da API usada pelo app;
@@ -91,20 +93,26 @@ Todo corpo de requisição passa por um schema **Zod** declarado na própria rot
 [middleware/auth.ts](backend/src/middleware/auth.ts):
 
 - No login ou cadastro, a API assina um **JWT** com `{ id, role, nucleoId }`, válido por 7 dias (`JWT_EXPIRES_IN`).
-- `requireAuth` lê `Authorization: Bearer <token>`, valida e coloca o payload em `req.user`.
-- `requireRole('COORDENADOR_REGIONAL')` bloqueia com 403 quem não tem o cargo.
+- `requireAuth` lê `Authorization: Bearer <token>`, valida e busca no banco o cargo e o núcleo **atuais** da pessoa (se um coordenador mudar o cargo ou o núcleo de alguém, vale na hora, sem novo login) e coloca em `req.user`.
+- `requireRole('COORDENADOR_GERAL', 'COORDENADOR_REGIONAL')` bloqueia com 403 quem não tem um dos cargos.
+- [lib/scope.ts](backend/src/lib/scope.ts) diz o que cada cargo enxerga: Geral, tudo; Regional, os núcleos da região do núcleo dele; Monitor, o próprio núcleo.
 - `currentUser(req)` devolve o usuário logado já tipado.
 
-Como o `nucleoId` vem do token, **todas as consultas de plantas e do dashboard ficam presas ao núcleo do usuário**: não há como pedir plantas de outro núcleo.
+**Todas as consultas de plantas e do dashboard do app ficam presas ao núcleo do usuário**: não há como pedir plantas de outro núcleo. As estatísticas web (`/stats`) seguem o escopo do cargo.
 
-| Ação | Monitor | Coordenador Regional |
-|---|---|---|
-| Ver, criar, editar, adubar, finalizar e remover plantas | ✅ do próprio núcleo | ✅ do próprio núcleo |
-| Listar e ver usuários | ✅ (todos) | ✅ (todos) |
-| Criar e remover usuários | ❌ | ✅ (não pode remover a si mesmo) |
-| Editar usuário | só a si mesmo; `role` e `nucleoId` são ignorados | qualquer um, inclusive cargo e núcleo |
-| Alterar o período de adubamento do núcleo | ✅ | ✅ |
-| Listar bugs reportados (`GET /bugs`) | ❌ | ✅ |
+| Ação | Monitor | Coordenador Regional | Coordenador Geral |
+|---|---|---|---|
+| Ver, criar, editar, adubar, finalizar e remover plantas | ✅ do próprio núcleo | ✅ do próprio núcleo | ✅ do próprio núcleo |
+| Listar e ver usuários | ✅ da própria região | ✅ da própria região | ✅ (todos) |
+| Criar e remover usuários | ❌ | ✅ na própria região, sem criar Coordenador Geral | ✅ (não pode remover a si mesmo) |
+| Editar usuário | só a si mesmo; `role` e `nucleoId` são ignorados | pessoas da própria região | qualquer um, inclusive cargo e núcleo |
+| Criar, editar e remover núcleos | ❌ | ✅ na própria região (não muda o núcleo de região) | ✅ em qualquer região |
+| Criar, editar e remover regiões | ❌ | ❌ | ✅ |
+| Estatísticas web | o próprio núcleo | os núcleos da região | todas as regiões (filtro `?region=`) |
+| Alterar o período de adubamento do núcleo | ✅ | ✅ | ✅ |
+| Listar bugs reportados (`GET /bugs`) | ❌ | ✅ | ✅ |
+
+Só se remove núcleo sem pessoas e sem plantas, e região sem núcleos: nada se perde por engano.
 
 Contas criadas pela tela "Criar conta" (`/auth/register`) sempre entram como **Monitor**.
 
@@ -114,6 +122,7 @@ Definido em [db/schema.ts](backend/src/db/schema.ts). Todos os IDs são UUID.
 
 ```mermaid
 erDiagram
+  regions ||--o{ nucleos : "tem"
   nucleos ||--o{ users : "tem"
   nucleos ||--o{ plants : "tem"
   users ||--o{ plants : "monitora (monitor_id)"
@@ -122,16 +131,23 @@ erDiagram
   users ||--o{ fertilizations : "registrou"
   users ||--o{ bug_reports : "reportou"
 
+  regions {
+    uuid id
+    int number UK "2 = 2ª Região"
+    text name
+    text_array ufs "siglas dos estados (uma ou mais)"
+  }
   nucleos {
     uuid id
     text name UK
+    uuid region_id FK
     int fertilization_period_months "3 a 6, padrão 3"
   }
   users {
     uuid id
     text email UK
     text password_hash "bcrypt"
-    enum role "COORDENADOR_REGIONAL | MONITOR"
+    enum role "COORDENADOR_GERAL | COORDENADOR_REGIONAL | MONITOR"
     enum theme "CLARO | ESCURO"
     uuid nucleo_id FK
   }
@@ -199,7 +215,7 @@ Quem usa o cálculo:
 ### 3.7 Banco: migrações, seed e testes
 
 - Ao alterar `schema.ts`, rode `npm run db:generate`: o drizzle-kit cria um SQL novo em `backend/drizzle/`. `npm run db:migrate` aplica as migrações pendentes.
-- O [seed](backend/src/db/seed.ts) cria 4 núcleos, 1 coordenador e 4 monitores (senha `123456`), além de 4 plantas no Jardim do Norte com históricos diferentes, para que o dashboard já mostre os três status.
+- O [seed](backend/src/db/seed.ts) cria a 2ª Região (Amazonas) com 4 núcleos, a 3ª Região (Porto Velho) ainda vazia, 1 Coordenador Geral e 4 monitores (senha `123456`), além de 4 plantas no Jardim do Norte com históricos diferentes, para que o dashboard já mostre os três status.
 - Os [testes](backend/test/api.test.ts) usam o runner nativo do Node (`node --test`). Eles testam o `computeStatus` de forma isolada e a API de ponta a ponta (login, dashboard, CRUD de plantas, permissões, erros) contra um banco **com o seed aplicado**.
 
 ---
@@ -235,17 +251,17 @@ O controle de acesso é feito nos layouts dos grupos: `(app)/_layout.tsx` e `(au
 
 O layout raiz mantém a splash screen até as fontes carregarem e a sessão salva ser verificada.
 
-### 4.2 Cliente HTTP — [lib/api.ts](mobile/src/lib/api.ts)
+### 4.2 Dados locais — [lib/api.ts](mobile/src/lib/api.ts) e [lib/local](mobile/src/lib/local)
 
-- **URL base**: usa `EXPO_PUBLIC_API_URL`. Sem ela, usa o mesmo host do Metro na porta 3333. Sem nenhum dos dois, usa `10.0.2.2` no emulador Android ou `localhost`.
-- **`request()`** acrescenta o `Authorization` (token guardado em memória), serializa o JSON e converte respostas de erro em `ApiError(status, message)` com a mensagem vinda da API. Se a rede falhar, devolve uma mensagem de "não foi possível conectar".
-- **401 com token presente** chama o `onUnauthorized`, que faz logout. Assim, uma sessão expirada leva o usuário de volta ao login.
-- O objeto **`api`** reúne uma função por endpoint. Os tipos (`Plant`, `User`, `Dashboard`…) espelham as respostas do back-end e precisam ser atualizados à mão quando a API mudar.
-- O **upload** envia `FormData` com `{ uri, name, type }`, o formato que o React Native aceita.
+- O objeto **`api`** tem as mesmas funções e os mesmos tipos de quando o app falava com a API, então as telas não mudaram. Por trás, ele chama [local/service.ts](mobile/src/lib/local/service.ts), que repete as regras do back-end: permissões por cargo, validações, status de adubamento, dashboard e estatísticas.
+- **Banco**: [local/db.ts](mobile/src/lib/local/db.ts) abre o SQLite `meuplantio.db` (`expo-sqlite`) e cria as mesmas tabelas do Postgres (`ufs` é guardado como texto JSON). Na primeira abertura, ele importa `seedData.ts`, gerado por `npm run seed:export` a partir do banco do computador, e marca `meta.seeded`.
+- **Fotos**: o `upload` copia a imagem da câmera ou da galeria para a pasta `photos/` do app (`expo-file-system`) e devolve o endereço `file://`. Uma foto substituída, ou cuja planta ou pessoa foi removida, é apagada da pasta.
+- **Senhas**: as que vieram do servidor estão em bcrypt (`bcryptjs`) e são convertidas para SHA-256 com sal no primeiro login. As senhas novas já são gravadas nesse formato.
+- **Erros** continuam como `ApiError(status, message)`, com as mesmas mensagens da API. Por exemplo, nome repetido dá 409 e falta de permissão dá 403.
 
 ### 4.3 Sessão — [lib/auth.tsx](mobile/src/lib/auth.tsx)
 
-- O token fica no **SecureStore** (no `localStorage` quando roda na web), na chave `meuplantio.token`.
+- O "token" é o **id do usuário logado**. Ele fica no **SecureStore** (no `localStorage` quando roda na web), na chave `meuplantio.token`, e cada chamada relê o cargo e o núcleo no banco local.
 - Quando o app abre, o `AuthProvider` lê o token salvo e chama `/auth/me`. Se a chamada der certo, o usuário entra direto. Se falhar, a sessão é limpa.
 - `signIn` e `signUp` salvam o token e o usuário. `signOut` apaga os dois.
 - O tema escolhido pelo usuário (`CLARO`/`ESCURO`) é aplicado no [ThemeProvider](mobile/src/theme/ThemeProvider.tsx) assim que o usuário carrega. Antes do login, o app segue o tema do sistema.
@@ -279,7 +295,7 @@ Não há cache global (Redux, React Query etc.): cada tela busca seus próprios 
 ### 4.6 Recursos nativos
 
 - **Foto** ([PhotoPicker](mobile/src/components/PhotoPicker.tsx)): `expo-image-picker`, da câmera ou da galeria, com recorte quadrado e qualidade 0.7.
-- **Localização** ([PlantForm](mobile/src/components/PlantForm.tsx)): `expo-location` pega o GPS com alta precisão e transforma as coordenadas em endereço (geocodificação reversa). O [PlantMap](mobile/src/components/PlantMap.tsx) mostra o ponto com `react-native-maps`.
+- **Localização** ([PlantForm](mobile/src/components/PlantForm.tsx)): `expo-location` pega o GPS com alta precisão e transforma as coordenadas em endereço (geocodificação reversa). Os mapas ([PlantLocationMap](mobile/src/components/PlantLocationMap.tsx), [PlantMap](mobile/src/components/PlantMap.tsx) e [LocationPicker](mobile/src/components/LocationPicker.tsx)) usam **MapLibre** com o estilo escuro de [lib/mapStyle.ts](mobile/src/lib/mapStyle.ts) e o mapa do OpenFreeMap, sem chave. Como ele tem código nativo, o app precisa de APK ou de um development build (não roda no Expo Go).
 - **QR Code**: o conteúdo é `meuplantio://plant/<uuid>` (`plantQrValue`). A tela da planta desenha o código com `react-native-qrcode-svg`. O scanner (`expo-camera`) usa `parsePlantQr` para extrair o UUID e só liga a câmera enquanto a aba está em foco.
 - **Feedback háptico**: `expo-haptics` no scanner e nos botões.
 
@@ -317,7 +333,7 @@ Todos os componentes visuais partem de `components/glass/GlassSurface`, que esco
 
 Itens encontrados na análise do código. Nenhum foi alterado; avalie se o comportamento é o desejado.
 
-- **Usuários de todos os núcleos ficam visíveis**: `GET /users` e `GET /users/:id` não filtram por núcleo, então qualquer usuário logado, inclusive monitor, vê todos.
+- **Usuários da região ficam visíveis**: `GET /users` mostra ao Monitor e ao Regional as pessoas de toda a região (não só do núcleo), e `GET /users/:id` não filtra.
 - **Qualquer cargo altera o período do núcleo**: `PUT /preferences/fertilization-period` não exige coordenador, então um monitor muda o período, e com ele o status, de todas as plantas do núcleo.
 - **O filtro por status roda em memória**: `?fertilizationStatus=` carrega todas as plantas do núcleo antes de filtrar. Funciona bem com poucos registros, mas fica lento com muitos.
 - **Segredo do JWT**: fora de produção, `JWT_SECRET` tem o valor padrão `dev-secret-change-me`. Defina um valor próprio no `.env` antes de publicar.
@@ -332,7 +348,7 @@ Itens encontrados na análise do código. Nenhum foi alterado; avalie se o compo
 | Adicionar uma coluna ou tabela | `backend/src/db/schema.ts` → `npm run db:generate` → `npm run db:migrate` |
 | Mudar a regra de status de adubamento | `backend/src/lib/fertilization.ts` (+ testes em `backend/test/api.test.ts`) |
 | Criar um endpoint | router em `backend/src/routes/` (registrar em `server.ts` se for novo) → função em `mobile/src/lib/api.ts` |
-| Restringir uma rota a coordenadores | `requireRole('COORDENADOR_REGIONAL')` na rota |
+| Restringir uma rota a coordenadores | `requireRole('COORDENADOR_GERAL', 'COORDENADOR_REGIONAL')` na rota (e `lib/scope.ts` para limitar à região) |
 | Criar uma tela | arquivo novo em `mobile/src/app/(app)/…` (e `Stack.Screen` em `(app)/_layout.tsx` se quiser outra animação) |
 | Mudar cores ou fontes | `mobile/src/theme/tokens.ts` |
 | Mudar o visual de vidro | `mobile/src/components/glass/GlassSurface.tsx` |

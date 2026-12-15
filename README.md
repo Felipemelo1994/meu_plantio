@@ -7,7 +7,7 @@ App para gestão de plantios por núcleo: cadastro de plantas com foto e localiz
 ```
 meuplantio/
 ├── backend/            API REST · Node 22 + Express 5 + Drizzle ORM + PostgreSQL
-├── mobile/             App · React Native 0.88 + Expo SDK 58 + Expo Router
+├── mobile/             App · React Native 0.88 + Expo SDK 58 + Expo Router · dados no próprio celular (SQLite)
 └── docker-compose.yml  db (Postgres) · api · mobile (Metro bundler)
 ```
 
@@ -29,7 +29,9 @@ meuplantio/
 
 **Status de adubamento:** com base no último adubamento e no período do núcleo, a planta fica *Adubada*, *Próxima* (faltam ≤ 15 dias para vencer) ou *Não adubada* (venceu ou nunca foi adubada).
 
-**Cargos:** *Coordenador Regional* gerencia usuários de qualquer núcleo; *Monitor* gerencia as plantas do seu núcleo e edita o próprio perfil.
+**Regiões e núcleos:** cada núcleo pertence a uma região (ex.: *2ª Região* = Amazonas, *3ª Região* = Porto Velho), que tem número, nome e um ou mais estados (UFs). Os estados aparecem no mapa das estatísticas.
+
+**Cargos:** *Coordenador Geral* cria e edita regiões e núcleos e vê tudo; *Coordenador Regional* cuida dos núcleos e das pessoas da própria região (a região do núcleo dele) e cria núcleos nela; *Monitor* gerencia as plantas do seu núcleo e edita o próprio perfil.
 
 ## Design: Liquid Glass
 
@@ -61,7 +63,7 @@ docker compose up --build
 | `api` | 3333 | Aplica as migrações e o seed (dados de exemplo) ao subir |
 | `mobile` | 8081 | Servidor do Expo; escaneie o QR Code que aparece no log (`docker compose logs -f mobile`) |
 
-**Login de exemplo:** `felipe@meuplantio.app` / `123456` (Coordenador Regional). Monitores: `andre@`, `lucas@`, `julio@`, `julia@meuplantio.app`, todos com a senha `123456`.
+**Login de exemplo:** `felipe@meuplantio.app` / `123456` (Coordenador Geral). Monitores: `andre@`, `lucas@`, `julio@`, `julia@meuplantio.app`, todos com a senha `123456`.
 
 > O app em si roda no celular ou no emulador; o container `mobile` só serve o JavaScript (Metro). Se o celular não estiver na mesma rede, troque `--lan` por `--tunnel` no `mobile/Dockerfile`.
 
@@ -82,12 +84,25 @@ npm install
 EXPO_PUBLIC_API_URL=http://SEU_IP:3333 npx expo start
 ```
 
-### Recursos nativos
+## App no celular: dados locais e APK
 
-Câmera (QR Code), mapa e o Liquid Glass nativo funcionam no Expo Go. Para publicar ou usar um *development build*:
+O app **não usa o servidor**: tudo fica no armazenamento interno do celular, num banco SQLite (`mobile/src/lib/local`), com as fotos na pasta do app. Funciona sem internet, exceto o fundo do mapa. As regras são as mesmas da API: cargos, permissões, status de adubamento e estatísticas. A API e a versão web continuam existindo para o computador, mas os dados do celular são separados dos dela.
 
-- **Mapas no Android:** adicione uma chave do Google Maps em `app.json` → `android.config.googleMaps.apiKey`.
-- **Build:** `npx eas-cli@latest build --profile development`.
+Na primeira abertura, o app copia para o celular os dados que foram exportados do banco do computador. Para gerar o APK:
+
+```bash
+docker compose up -d db api          # o banco de onde os dados são copiados
+cd mobile
+npm run seed:export                  # gera src/lib/local/seedData.ts (dados pessoais: fora do git)
+npx expo prebuild --platform android --clean
+cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+- O login é o mesmo do banco exportado. No primeiro login, a senha é convertida para o formato local.
+- Os dados copiados entram **só na primeira abertura**. Reinstalar o APK por cima (`adb install -r`) mantém os dados do celular. Para começar de novo com uma cópia nova, desinstale o app antes.
+- **Mapas:** MapLibre com o mapa do OpenFreeMap, sem chave nem conta, o mesmo da versão web. Ele usa código nativo, por isso o app **não roda mais no Expo Go**: use o APK ou um *development build* (`npx expo run:android`).
+- O APK sai assinado com a chave de debug, o que basta para instalar no próprio celular. Para a Play Store, configure uma chave de release.
 
 ## API
 
@@ -108,7 +123,11 @@ Todas as rotas, exceto `/auth/*`, `/nucleos` e `/health`, exigem `Authorization:
 | PUT | `/preferences/theme` · `/preferences/fertilization-period` | Atualizar |
 | POST | `/bugs` | Reportar bug |
 | POST | `/uploads` | Upload de imagem (`multipart`, campo `file`) |
-| GET | `/nucleos` | Núcleos disponíveis |
+| GET | `/nucleos` | Núcleos disponíveis, com a região (público, usado em "Criar conta") |
+| POST · PATCH/DELETE | `/nucleos` · `/nucleos/:id` | Criar / editar / remover núcleo (Geral: qualquer região; Regional: a própria; só remove núcleo vazio) |
+| GET/POST | `/regions` | Regiões visíveis com os núcleos / criar região (Geral) |
+| PATCH/DELETE | `/regions/:id` | Editar / remover região (Geral; só remove região sem núcleos) |
+| GET | `/stats/overview` · `/stats/nucleos/:id` · `/stats/plants/:id` | Estatísticas do dashboard web (`?months=`, `?tz=`, `?region=`) |
 
 ### Testes
 
