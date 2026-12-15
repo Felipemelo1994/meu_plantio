@@ -1,26 +1,36 @@
-import Constants from 'expo-constants';
-import { Platform } from 'react-native';
+import { localApi, setSession, setUnauthorizedHandler } from './local/service';
 
 /**
- * URL da API. Defina EXPO_PUBLIC_API_URL (ex.: http://192.168.0.10:3333) para usar no celular.
- * Sem ela, tenta o mesmo host do Metro (funciona no Expo Go na mesma rede).
+ * Dados do app: tudo fica no armazenamento interno do celular (SQLite em ./local), sem servidor.
+ * As funções e os tipos são os mesmos de quando o app falava com a API, então as telas não mudaram.
  */
-function resolveBaseUrl() {
-  if (process.env.EXPO_PUBLIC_API_URL) return process.env.EXPO_PUBLIC_API_URL.replace(/\/$/, '');
-  const host = Constants.expoConfig?.hostUri?.split(':')[0];
-  if (host) return `http://${host}:3333`;
-  return Platform.OS === 'android' ? 'http://10.0.2.2:3333' : 'http://localhost:3333';
-}
+export { ApiError } from './local/errors';
+export { setUnauthorizedHandler };
 
-export const API_URL = resolveBaseUrl();
-
-/* ---------- Tipos (espelham as respostas da API) ---------- */
-export type Role = 'COORDENADOR_REGIONAL' | 'MONITOR';
+/* ---------- Tipos ---------- */
+export type Role = 'COORDENADOR_GERAL' | 'COORDENADOR_REGIONAL' | 'MONITOR';
 export type FertilizationStatus = 'ADUBADA' | 'PROXIMA' | 'NAO_ADUBADA';
+
+/** Região (ex.: 2ª Região = Amazonas), com os estados (UFs) que abrange. */
+export interface Region {
+  id: string;
+  number: number;
+  name: string;
+  /** Siglas dos estados da região (uma ou mais). */
+  ufs: string[];
+  /** "2ª Região" */
+  label: string;
+}
 
 export interface Nucleo {
   id: string;
   name: string;
+  region?: Region;
+}
+
+/** Região com os núcleos (painel "Regiões e núcleos"). */
+export interface RegionWithNucleos extends Region {
+  nucleos: { id: string; name: string; fertilizationPeriodMonths: number; users: number; activePlants: number }[];
 }
 
 export interface User {
@@ -31,7 +41,63 @@ export interface User {
   avatarUrl: string | null;
   theme: 'CLARO' | 'ESCURO';
   nucleoId: string;
-  nucleo: Nucleo;
+  nucleo: Nucleo & { region?: Region };
+}
+
+/** Estatísticas do perfil (plantas que o usuário plantou e adubou, e a atividade das últimas 8 semanas). */
+export interface UserStats {
+  joinedAt: string;
+  /** Plantas que cadastrou ou acompanha como monitor (inclui as finalizadas). */
+  planted: number;
+  active: number;
+  /** Das ativas dele, quantas estão com o adubamento em dia. */
+  upToDate: number;
+  /** Plantas diferentes que ele adubou. */
+  fertilizedPlants: number;
+  fertilizations: number;
+  species: number;
+  /** Plantas ativas do núcleo (para a parte dele no total). */
+  nucleoPlants: number;
+  topSpecies: string | null;
+  /** Dia da semana com mais atividade (0 = domingo). */
+  bestWeekday: number | null;
+  perWeek: number;
+  weeks: { start: string; planted: number; fertilized: number }[];
+}
+
+type StatusCount = { count: number; percent: number };
+type StatPlant = { id: string; species: string; photoUrl: string | null };
+
+/** Estatísticas do plantio do núcleo (painel aberto pelo cartão de adubamento). */
+export interface NucleoStats {
+  nucleo: { id: string; name: string; periodMonths: number };
+  total: number;
+  active: number;
+  finished: number;
+  species: number;
+  members: number;
+  withLocation: number;
+  withPhoto: number;
+  fertilized: StatusCount;
+  near: StatusCount;
+  notFertilized: StatusCount;
+  /** Ativas que nunca receberam adubo. */
+  neverFertilized: number;
+  fertilizations: number;
+  /** Adubações nos últimos 30 dias. */
+  last30: number;
+  avgAgeDays: number;
+  /** Mais atrasadas primeiro; `days` nulo = nunca adubada. */
+  overdue: (StatPlant & { days: number | null })[];
+  overdueTotal: number;
+  /** Vencem nos próximos 30 dias. */
+  upcoming: (StatPlant & { days: number })[];
+  upcomingTotal: number;
+  months: { start: string; planted: number; fertilized: number }[];
+  topSpecies: { name: string; count: number }[];
+  topPlanters: { name: string; count: number }[];
+  topMonitors: { id: string; name: string; avatarUrl: string | null; count: number }[];
+  finishReasons: { name: string; count: number }[];
 }
 
 export interface Fertilization {
@@ -83,97 +149,17 @@ export interface PlantInput {
 }
 
 export const roleLabel: Record<Role, string> = {
+  COORDENADOR_GERAL: 'Coordenador Geral',
   COORDENADOR_REGIONAL: 'Coordenador Regional',
   MONITOR: 'Monitor',
 };
 
-/* ---------- Cliente HTTP ---------- */
-export class ApiError extends Error {
-  constructor(public status: number, message: string) {
-    super(message);
-  }
-}
-
-let authToken: string | null = null;
-let onUnauthorized: (() => void) | null = null;
-
+/** Sessão: o "token" é o id do usuário logado, guardado no SecureStore pelo AuthProvider. */
 export function setAuthToken(token: string | null) {
-  authToken = token;
-}
-export function setUnauthorizedHandler(fn: () => void) {
-  onUnauthorized = fn;
+  setSession(token);
 }
 
-async function request<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
-  const { json, headers, ...rest } = init;
-  let res: Response;
-  try {
-    res = await fetch(`${API_URL}${path}`, {
-      ...rest,
-      headers: {
-        Accept: 'application/json',
-        ...(json !== undefined ? { 'Content-Type': 'application/json' } : {}),
-        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-        ...headers,
-      },
-      body: json !== undefined ? JSON.stringify(json) : rest.body,
-    });
-  } catch {
-    throw new ApiError(0, `Não foi possível conectar ao servidor (${API_URL}). Verifique sua conexão.`);
-  }
-  const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
-  if (!res.ok) {
-    if (res.status === 401 && authToken) onUnauthorized?.();
-    throw new ApiError(res.status, data?.message ?? 'Algo deu errado. Tente novamente.');
-  }
-  return data as T;
-}
-
-export const api = {
-  login: (email: string, password: string) =>
-    request<{ token: string; user: User }>('/auth/login', { method: 'POST', json: { email, password } }),
-  register: (body: { name: string; email: string; nucleoId: string; password: string; confirmPassword: string }) =>
-    request<{ token: string; user: User }>('/auth/register', { method: 'POST', json: body }),
-  me: () => request<User>('/auth/me'),
-
-  nucleos: () => request<Nucleo[]>('/nucleos'),
-  dashboard: () => request<Dashboard>('/dashboard'),
-
-  plants: (q = '') => request<Plant[]>(`/plants${q ? `?q=${encodeURIComponent(q)}` : ''}`),
-  plant: (id: string) => request<Plant>(`/plants/${id}`),
-  createPlant: (body: PlantInput) => request<Plant>('/plants', { method: 'POST', json: body }),
-  updatePlant: (id: string, body: Partial<PlantInput>) => request<Plant>(`/plants/${id}`, { method: 'PATCH', json: body }),
-  finishPlant: (id: string, reason: string, description?: string) =>
-    request<Plant>(`/plants/${id}/finish`, { method: 'POST', json: { reason, description } }),
-  fertilize: (id: string, type: string, date?: string) =>
-    request<Plant>(`/plants/${id}/fertilizations`, { method: 'POST', json: { type, date } }),
-  deletePlant: (id: string) => request<void>(`/plants/${id}`, { method: 'DELETE' }),
-
-  users: (q = '') => request<User[]>(`/users${q ? `?q=${encodeURIComponent(q)}` : ''}`),
-  user: (id: string) => request<User>(`/users/${id}`),
-  createUser: (body: { name: string; email: string; role: Role; nucleoId: string; password: string; avatarUrl?: string | null }) =>
-    request<User>('/users', { method: 'POST', json: body }),
-  updateUser: (id: string, body: Partial<{ name: string; email: string; role: Role; nucleoId: string; password: string; avatarUrl: string | null }>) =>
-    request<User>(`/users/${id}`, { method: 'PATCH', json: body }),
-  deleteUser: (id: string) => request<void>(`/users/${id}`, { method: 'DELETE' }),
-
-  preferences: () => request<{ theme: 'CLARO' | 'ESCURO'; fertilizationPeriodMonths: number }>('/preferences'),
-  setTheme: (theme: 'CLARO' | 'ESCURO') => request<{ theme: string }>('/preferences/theme', { method: 'PUT', json: { theme } }),
-  setFertilizationPeriod: (months: number) =>
-    request<{ fertilizationPeriodMonths: number }>('/preferences/fertilization-period', { method: 'PUT', json: { months } }),
-  reportBug: (description: string) => request('/bugs', { method: 'POST', json: { description } }),
-
-  /** Envia uma imagem local (câmera/galeria) e devolve a URL pública. */
-  upload: async (uri: string) => {
-    const form = new FormData();
-    const name = uri.split('/').pop() ?? 'foto.jpg';
-    const ext = name.split('.').pop()?.toLowerCase();
-    // React Native aceita { uri, name, type } como arquivo no FormData
-    form.append('file', { uri, name, type: ext === 'png' ? 'image/png' : 'image/jpeg' } as unknown as Blob);
-    return request<{ url: string }>('/uploads', { method: 'POST', body: form });
-  },
-};
+export const api = localApi;
 
 /** Conteúdo do QR Code de uma planta. */
 export const plantQrValue = (id: string) => `meuplantio://plant/${id}`;

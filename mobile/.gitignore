@@ -39,3 +39,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Dados copiados do banco local para o app (pessoais): gerados por `npm run seed:export`
+src/lib/local/seedData.ts
