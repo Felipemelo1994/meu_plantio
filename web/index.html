@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#050807" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Meu Plantio · Dashboard</title>
+    <script>
+      // Aplica o tema salvo antes do primeiro render (evita piscar). Padrão: escuro, como o app.
+      try {
+        if (localStorage.getItem('meuplantio.web.theme') === 'light') document.documentElement.dataset.theme = 'light';
+      } catch (_) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
