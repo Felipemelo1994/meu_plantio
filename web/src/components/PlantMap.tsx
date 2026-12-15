@@ -4,6 +4,8 @@ import { LngLatBounds, Map as MapLibre, Marker, setWorkerUrl, type LngLatLike, t
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { Expand, Layers, LocateFixed, Minus, Plus, Shrink } from 'lucide-react';
 import { useNavigate } from 'react-router';
+import { useAuth } from '../lib/auth';
+import { regionBounds } from '../lib/brStates';
 import { createContours } from '../lib/contours';
 import { useScene, useMapApi, type MapPin } from '../lib/mapScene';
 import { useMapSettings, type MapMode } from '../lib/mapSettings';
@@ -16,7 +18,7 @@ import { MAP_LAYERS_PANEL_ID } from './MapLayersPanel';
 // O worker do MapLibre vai como arquivo próprio: o empacotador não consegue achá-lo sozinho.
 setWorkerUrl(workerUrl);
 
-/** Manaus: onde ficam os núcleos de exemplo. Usado enquanto nenhuma planta tem localização. */
+/** Manaus: usado só se o usuário não tiver região com estados conhecidos. */
 const DEFAULT_CENTER: LngLatLike = [-60.02, -3.07];
 const MOBILE = '(max-width: 900px)';
 /** Giro inicial ao sair do 2D: de lado, os prédios e o relevo aparecem melhor. */
@@ -126,6 +128,10 @@ interface PlantMapProps {
 export function PlantMap({ layersOpen, onToggleLayers, layersButtonRef }: PlantMapProps) {
   const scene = useScene();
   const { controls } = useMapApi();
+  const { user } = useAuth();
+  // Região do usuário: o mapa começa nela e volta para ela quando não há plantas para enquadrar
+  const area = regionBounds(user?.nucleo.region?.ufs);
+  const areaRef = useRef(area);
   const { mode: theme } = useTheme();
   const [settings, setSettings] = useMapSettings();
   const elRef = useRef<HTMLDivElement>(null);
@@ -145,6 +151,7 @@ export function PlantMap({ layersOpen, onToggleLayers, layersButtonRef }: PlantM
     sceneRef.current = scene;
     navigateRef.current = navigate;
     optionsRef.current = { theme, settings };
+    areaRef.current = area;
   });
 
   // Cria o mapa uma vez e registra os comandos usados pelas páginas.
@@ -155,8 +162,7 @@ export function PlantMap({ layersOpen, onToggleLayers, layersButtonRef }: PlantM
       map = new MapLibre({
         container: elRef.current!,
         style: buildMapStyle(initialTheme, initial),
-        center: DEFAULT_CENTER,
-        zoom: 12,
+        ...(areaRef.current ? { bounds: areaRef.current, fitBoundsOptions: { padding: 40 } } : { center: DEFAULT_CENTER, zoom: 12 }),
         pitch: MODE_PITCH[initial.mode],
         bearing: initial.mode === '2d' ? 0 : TILTED_BEARING,
         maxPitch: 70,
@@ -188,7 +194,12 @@ export function PlantMap({ layersOpen, onToggleLayers, layersButtonRef }: PlantM
     };
     const fitAll = (animate: boolean) => {
       const pins = sceneRef.current?.pins ?? [];
-      if (!pins.length) return;
+      if (!pins.length) {
+        // Sem plantas com local: mostra a região do usuário
+        const region = areaRef.current;
+        if (region) map.fitBounds(region, { padding: fitPadding(map), absolutePadding: true, duration: animate ? 700 : 0 });
+        return;
+      }
       if (pins.length === 1) return focusOn([pins[0].longitude, pins[0].latitude]);
       const bounds = new LngLatBounds();
       for (const p of pins) bounds.extend([p.longitude, p.latitude]);
@@ -247,7 +258,7 @@ export function PlantMap({ layersOpen, onToggleLayers, layersButtonRef }: PlantM
       const tilted = mode !== '2d';
       map.easeTo({
         pitch: MODE_PITCH[mode],
-        bearing: tilted ? (map.getBearing() || TILTED_BEARING) : 0,
+        bearing: tilted ? map.getBearing() || TILTED_BEARING : 0,
         duration: 900,
       });
     }
@@ -294,7 +305,7 @@ export function PlantMap({ layersOpen, onToggleLayers, layersButtonRef }: PlantM
   const fitKey = scene?.fitKey ?? '';
   useEffect(() => {
     const current = sceneRef.current;
-    if (!mapRef.current || !current || !current.pins.length) return;
+    if (!mapRef.current || !current) return;
     // Espera o painel da página nova estar na tela para medir o espaço livre.
     const frame = requestAnimationFrame(() => {
       if (current.selectedId) controls.current?.focus(current.selectedId);
@@ -348,7 +359,12 @@ export function PlantMap({ layersOpen, onToggleLayers, layersButtonRef }: PlantM
         </div>
 
         <div className="map-rail-group" role="group" aria-label="Enquadramento">
-          <button type="button" onClick={() => controls.current?.fit()} aria-label="Enquadrar todas as plantas" title="Enquadrar todas as plantas">
+          <button
+            type="button"
+            onClick={() => controls.current?.fit()}
+            aria-label="Enquadrar todas as plantas"
+            title="Enquadrar todas as plantas"
+          >
             <LocateFixed size={20} />
           </button>
           <span aria-hidden="true" />
