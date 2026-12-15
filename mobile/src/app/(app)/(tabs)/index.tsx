@@ -49,6 +49,7 @@ import { AppIcon, QR_ICON, type AppIconName } from '@/components/AppIcon';
 import { Avatar, EmptyState, Loading, StatusBadge, statusMeta } from '@/components/ui';
 import { api, type Dashboard, type FertilizationStatus, type Plant } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { regionCorners } from '@/lib/brStates';
 import { useBottomInset } from '@/lib/insets';
 import { formatDate, formatPercent } from '@/lib/format';
 import { useFocusQuery } from '@/lib/useAsync';
@@ -152,6 +153,9 @@ export default function HomeScreen() {
     return c;
   }, [found]);
   const points = useMemo(() => plantPoints(plants), [plants]);
+  // Região do usuário: o mapa mostra ela quando o núcleo ainda não tem plantas com local
+  const regionUfs = user?.nucleo.region?.ufs.join(',') ?? '';
+  const area = useMemo(() => regionCorners(regionUfs ? regionUfs.split(',') : []), [regionUfs]);
   const toggleFilter = (s: FertilizationStatus | null) => {
     setSelectedId(null);
     setFilter((f) => (s === null || f === s ? null : s));
@@ -314,9 +318,7 @@ export default function HomeScreen() {
     setPanels([]);
     setSelectedId(null);
     setSnap('collapsed');
-    if (points.length) {
-      mapRef.current?.fit(points, { top: insets.top + 90, right: 70, bottom: height - COLLAPSED + 40, left: 40 });
-    }
+    mapRef.current?.fit(points.length ? points : area, { top: insets.top + 90, right: 70, bottom: height - COLLAPSED + 40, left: 40 });
   };
   const showWholeMapRef = useRef(showWholeMap);
   useEffect(() => {
@@ -417,6 +419,7 @@ export default function HomeScreen() {
       <PlantsExploreMap
         points={points}
         mapRef={mapRef}
+        area={area}
         showControls={false}
         selectedId={selectedId}
         onSelect={select}

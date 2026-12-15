@@ -128,6 +128,7 @@ export function PlantsExploreMap({
   selectedId,
   showControls = true,
   mapRef,
+  area,
 }: {
   points: MapPoint[];
   onOpen: (id: string) => void;
@@ -145,8 +146,12 @@ export function PlantsExploreMap({
   showControls?: boolean;
   /** Controle do mapa para quem está de fora (zoom e câmera). */
   mapRef?: RefObject<MapHandle | null>;
+  /** Cantos da região do usuário: enquadrada quando não há plantas com local. */
+  area?: Coords[];
 }) {
   const key = points.map((p) => p.id + p.color).join(',');
+  // Sem plantas com local, o mapa mostra a região do usuário
+  const fitTarget: Coords[] = points.length ? points : (area ?? []);
   const show = useFocusMount();
   const { map, camera, handle } = useMapHandle();
   useImperativeHandle(mapRef, () => handle, [handle]);
@@ -168,7 +173,7 @@ export function PlantsExploreMap({
       first.current = false;
       return;
     }
-    handle.fit(points, padding, true);
+    handle.fit(fitTarget, padding, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
@@ -194,7 +199,7 @@ export function PlantsExploreMap({
         >
           <Camera
             ref={camera}
-            initialViewState={points.length ? { bounds: boundsOf(points), padding } : { center: FALLBACK_CENTER, zoom: 12 }}
+            initialViewState={fitTarget.length ? { bounds: boundsOf(fitTarget), padding } : { center: FALLBACK_CENTER, zoom: 12 }}
           />
           {points.map((p) => {
             const isSel = p.id === selected && controlled;

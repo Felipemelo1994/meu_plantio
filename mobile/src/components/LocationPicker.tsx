@@ -9,6 +9,8 @@ import { GlassButton, GlassLayer } from './glass';
 import { LeafStamp } from './LeafStamp';
 import { interactiveProps, plantPoints, type MapPoint } from './PlantLocationMap';
 import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
+import { regionBounds } from '@/lib/brStates';
 import { brand, fonts, motion, spacing } from '@/theme/tokens';
 import * as Haptics from 'expo-haptics';
 
@@ -30,11 +32,14 @@ interface Place {
   subtitle: string;
 }
 
-/** Sem local ainda e sem GPS: começa em Manaus. */
+/** Sem local, sem GPS e sem região conhecida: começa em Manaus. */
 const FALLBACK: Coords = { latitude: -3.1019, longitude: -60.025 };
 /** Zoom ao ir para um local (rua e quadra visíveis). */
 const NEAR_ZOOM = 16.5;
 const CARD_GLASS = ['rgba(12,26,18,0.92)', 'rgba(6,14,9,0.96)'] as const;
+
+type Bounds = [number, number, number, number];
+const inside = (b: Bounds, c: Coords) => c.longitude >= b[0] && c.longitude <= b[2] && c.latitude >= b[1] && c.latitude <= b[3];
 
 function toPlace(a: Location.LocationGeocodedAddress | undefined): Place | null {
   if (!a) return null;
@@ -79,9 +84,13 @@ export function LocationPicker({
   onConfirm: (picked: PickedLocation) => void;
 }) {
   const insets = useSafeAreaInsets();
+  const { user } = useAuth();
+  // Região do usuário: sem local escolhido, o mapa abre mostrando ela
+  const area = regionBounds(user?.nucleo.region?.ufs);
+  const home: Coords = area ? { latitude: (area[1] + area[3]) / 2, longitude: (area[0] + area[2]) / 2 } : FALLBACK;
   const mapRef = useRef<MapRef>(null);
   const cameraRef = useRef<CameraRef>(null);
-  const [center, setCenter] = useState<Coords>(initial ?? FALLBACK);
+  const [center, setCenter] = useState<Coords>(initial ?? home);
   const [place, setPlace] = useState<Place | null>(null);
   const [resolving, setResolving] = useState(true);
   // Posição do GPS e a precisão dela: some quando o pino é arrastado para longe
@@ -130,12 +139,15 @@ export function LocationPicker({
       const perm = await Location.requestForegroundPermissionsAsync();
       if (!perm.granted) throw new Error('Permita o acesso à localização para usar o GPS.');
       // Mostra logo a última posição conhecida e refina com a atual
+      // Na abertura, o GPS só leva o mapa até a pessoa se ela estiver dentro da região dela
+      const follow = (c: Coords) => !auto || (!touched.current && (!area || inside(area, c)));
       const last = await Location.getLastKnownPositionAsync();
-      if (last && !(auto && touched.current)) moveTo({ latitude: last.coords.latitude, longitude: last.coords.longitude });
+      const lastC = last ? { latitude: last.coords.latitude, longitude: last.coords.longitude } : null;
+      if (lastC && follow(lastC)) moveTo(lastC);
       const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
       const c = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
       setGps({ coords: c, accuracy: pos.coords.accuracy ?? null });
-      if (!(auto && touched.current)) moveTo(c);
+      if (follow(c)) moveTo(c);
       Haptics.selectionAsync().catch(() => {});
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Não foi possível obter a localização');
@@ -154,7 +166,7 @@ export function LocationPicker({
   // O componente é remontado a cada abertura (`key` no pai): o estado começa limpo e aqui só busca dados
   useEffect(() => {
     if (!visible) return;
-    const start = initial ?? FALLBACK;
+    const start = initial ?? home;
     const id = ++lookup.current;
     void reverse(start).then((p) => {
       if (id !== lookup.current) return;
@@ -244,7 +256,13 @@ export function LocationPicker({
           >
             <Camera
               ref={cameraRef}
-              initialViewState={{ center: [(initial ?? FALLBACK).longitude, (initial ?? FALLBACK).latitude], zoom: NEAR_ZOOM }}
+              initialViewState={
+                initial
+                  ? { center: [initial.longitude, initial.latitude], zoom: NEAR_ZOOM }
+                  : area
+                    ? { bounds: area, padding: { top: insets.top + 80, bottom: 320, left: 24, right: 24 } }
+                    : { center: [FALLBACK.longitude, FALLBACK.latitude], zoom: 12 }
+              }
             />
             {gps ? <NativeUserLocation /> : null}
             {points.map((p) => (
