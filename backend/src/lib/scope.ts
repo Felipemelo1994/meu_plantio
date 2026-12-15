@@ -1,0 +1,55 @@
+import { eq } from 'drizzle-orm';
+import { db, schema } from '../db';
+import type { AuthUser } from '../middleware/auth';
+import { HttpError } from './errors';
+
+const { nucleos } = schema;
+
+/**
+ * O que cada cargo enxerga:
+ * - Coordenador Geral: todas as regiões e núcleos;
+ * - Coordenador Regional: os núcleos da própria região (a região do núcleo dele);
+ * - Monitor: só o próprio núcleo.
+ */
+export type Scope = { kind: 'all' } | { kind: 'region'; regionId: string } | { kind: 'nucleo'; nucleoId: string };
+
+export const isGeneral = (u: AuthUser) => u.role === 'COORDENADOR_GERAL';
+export const isCoordinator = (u: AuthUser) => u.role === 'COORDENADOR_GERAL' || u.role === 'COORDENADOR_REGIONAL';
+
+/** Região do núcleo do usuário (o token só guarda o núcleo, e a região pode mudar). */
+export async function regionOfNucleo(nucleoId: string) {
+  const row = await db.query.nucleos.findFirst({ where: eq(nucleos.id, nucleoId), columns: { regionId: true } });
+  if (!row) throw new HttpError(401, 'Núcleo do usuário não encontrado');
+  return row.regionId;
+}
+
+export async function scopeOf(u: AuthUser): Promise<Scope> {
+  if (isGeneral(u)) return { kind: 'all' };
+  if (u.role === 'COORDENADOR_REGIONAL') return { kind: 'region', regionId: await regionOfNucleo(u.nucleoId) };
+  return { kind: 'nucleo', nucleoId: u.nucleoId };
+}
+
+/** Ids dos núcleos visíveis no escopo (`null` = todos). */
+export async function visibleNucleoIds(scope: Scope): Promise<string[] | null> {
+  if (scope.kind === 'all') return null;
+  if (scope.kind === 'nucleo') return [scope.nucleoId];
+  const rows = await db.select({ id: nucleos.id }).from(nucleos).where(eq(nucleos.regionId, scope.regionId));
+  return rows.map((r) => r.id);
+}
+
+/** O usuário pode ver (e, se coordenador, gerenciar) este núcleo? */
+export async function canSeeNucleo(u: AuthUser, nucleoId: string) {
+  const scope = await scopeOf(u);
+  if (scope.kind === 'all') return true;
+  if (scope.kind === 'nucleo') return scope.nucleoId === nucleoId;
+  return (await regionOfNucleo(nucleoId).catch(() => null)) === scope.regionId;
+}
+
+/** Rótulo ordinal da região: 2 → "2ª Região". */
+export const regionLabel = (n: number) => `${n}ª Região`;
+
+/** Siglas dos estados (validação do campo UF). */
+export const UFS = [
+  'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA',
+  'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO',
+] as const;

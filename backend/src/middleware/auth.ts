@@ -1,5 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
+import { eq } from 'drizzle-orm';
+import { db, schema } from '../db';
 import type { Role } from '../db/schema';
 import { env } from '../lib/env';
 import { HttpError } from '../lib/errors';
@@ -23,15 +25,29 @@ export function signToken(user: AuthUser) {
   return jwt.sign(user, env.jwtSecret, { expiresIn: env.jwtExpiresIn as jwt.SignOptions['expiresIn'] });
 }
 
-export function requireAuth(req: Request, _res: Response, next: NextFunction) {
+/**
+ * Confere o token e lê o cargo e o núcleo atuais no banco: se um coordenador mudar o cargo ou o núcleo de alguém
+ * (ou remover a pessoa), vale na hora, sem esperar um novo login.
+ */
+export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
   const header = req.headers.authorization;
   if (!header?.startsWith('Bearer ')) return next(new HttpError(401, 'Não autenticado'));
+  let payload: AuthUser;
   try {
-    const payload = jwt.verify(header.slice(7), env.jwtSecret) as AuthUser;
-    req.user = { id: payload.id, role: payload.role, nucleoId: payload.nucleoId };
-    next();
+    payload = jwt.verify(header.slice(7), env.jwtSecret) as AuthUser;
   } catch {
-    next(new HttpError(401, 'Sessão expirada, faça login novamente'));
+    return next(new HttpError(401, 'Sessão expirada, faça login novamente'));
+  }
+  try {
+    const row = await db.query.users.findFirst({
+      where: eq(schema.users.id, payload.id),
+      columns: { id: true, role: true, nucleoId: true },
+    });
+    if (!row) return next(new HttpError(401, 'Sessão expirada, faça login novamente'));
+    req.user = { id: row.id, role: row.role, nucleoId: row.nucleoId };
+    next();
+  } catch (e) {
+    next(e);
   }
 }
 

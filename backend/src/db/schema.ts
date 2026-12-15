@@ -10,8 +10,11 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
-/** Cargos vistos no Figma: Coordenador Regional e Monitor. */
-export const roleEnum = pgEnum('role', ['COORDENADOR_REGIONAL', 'MONITOR']);
+/**
+ * Cargos: o Coordenador Geral cria regiões e núcleos e vê tudo; o Coordenador Regional cuida dos núcleos da
+ * própria região (a do núcleo dele); o Monitor, só do próprio núcleo.
+ */
+export const roleEnum = pgEnum('role', ['COORDENADOR_GERAL', 'COORDENADOR_REGIONAL', 'MONITOR']);
 export const plantStatusEnum = pgEnum('plant_status', ['ATIVA', 'FINALIZADA']);
 export const themeEnum = pgEnum('theme', ['CLARO', 'ESCURO']);
 
@@ -21,10 +24,24 @@ const timestamps = {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 };
 
-/** Núcleo (ex.: Jardim do Norte, Flor do Norte, Menino Deus, Novo Airão). */
+/** Região (ex.: 2ª Região = Amazonas, 3ª Região = Porto Velho), com os estados (UFs) que abrange, usados no mapa das estatísticas. */
+export const regions = pgTable('regions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** Número da região: 2 → "2ª Região". */
+  number: integer('number').notNull().unique(),
+  name: text('name').notNull(),
+  /** Siglas dos estados que a região abrange (uma região pode ter vários: AM, RR…). */
+  ufs: text('ufs').array().notNull(),
+  ...timestamps,
+});
+
+/** Núcleo (ex.: Jardim do Norte, Flor do Norte, Menino Deus, Novo Airão), sempre dentro de uma região. */
 export const nucleos = pgTable('nucleos', {
   id: uuid('id').primaryKey().defaultRandom(),
   name: text('name').notNull().unique(),
+  regionId: uuid('region_id')
+    .notNull()
+    .references(() => regions.id),
   /** Período de adubamento (3 a 6 meses) válido para todas as plantas do núcleo. */
   fertilizationPeriodMonths: integer('fertilization_period_months').notNull().default(3),
   ...timestamps,
@@ -88,7 +105,13 @@ export const bugReports = pgTable('bug_reports', {
 });
 
 /* ---------- Relações (para consultas com `with`) ---------- */
-export const nucleosRelations = relations(nucleos, ({ many }) => ({ users: many(users), plants: many(plants) }));
+export const regionsRelations = relations(regions, ({ many }) => ({ nucleos: many(nucleos) }));
+
+export const nucleosRelations = relations(nucleos, ({ one, many }) => ({
+  region: one(regions, { fields: [nucleos.regionId], references: [regions.id] }),
+  users: many(users),
+  plants: many(plants),
+}));
 
 export const usersRelations = relations(users, ({ one }) => ({
   nucleo: one(nucleos, { fields: [users.nucleoId], references: [nucleos.id] }),
@@ -102,6 +125,8 @@ export const plantsRelations = relations(plants, ({ one, many }) => ({
 
 export const fertilizationsRelations = relations(fertilizations, ({ one }) => ({
   plant: one(plants, { fields: [fertilizations.plantId], references: [plants.id] }),
+  /** Quem registrou o adubamento (aparece no histórico do dashboard web). */
+  registeredBy: one(users, { fields: [fertilizations.registeredById], references: [users.id] }),
 }));
 
 export const bugReportsRelations = relations(bugReports, ({ one }) => ({

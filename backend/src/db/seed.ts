@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { db, pool, schema } from './index';
 
-const { nucleos, users, plants, fertilizations } = schema;
+const { regions, nucleos, users, plants, fertilizations } = schema;
 
 const monthsAgo = (m: number, d = 0) => {
   const date = new Date();
@@ -17,9 +17,18 @@ async function main() {
     return;
   }
 
+  // 2ª Região (Amazonas) com os quatro núcleos e a 3ª Região (Porto Velho), ainda sem núcleos
+  const [amazonas] = await db
+    .insert(regions)
+    .values([
+      { number: 2, name: 'Amazonas', ufs: ['AM'] },
+      { number: 3, name: 'Porto Velho', ufs: ['RO'] },
+    ])
+    .onConflictDoNothing()
+    .returning();
   const nucleoRows = await db
     .insert(nucleos)
-    .values(['Jardim do Norte', 'Flor do Norte', 'Menino Deus', 'Novo Airão'].map((name) => ({ name })))
+    .values(['Jardim do Norte', 'Flor do Norte', 'Menino Deus', 'Novo Airão'].map((name) => ({ name, regionId: amazonas.id })))
     .onConflictDoNothing()
     .returning();
   const byName = (n: string) => nucleoRows.find((r) => r.name === n)!.id;
@@ -29,7 +38,7 @@ async function main() {
   const [felipe, andre] = await db
     .insert(users)
     .values([
-      { name: 'Felipe Matheus', email: 'felipe@meuplantio.app', role: 'COORDENADOR_REGIONAL', nucleoId: jardim, passwordHash },
+      { name: 'Felipe Matheus', email: 'felipe@meuplantio.app', role: 'COORDENADOR_GERAL', nucleoId: jardim, passwordHash },
       { name: 'André Melo', email: 'andre@meuplantio.app', role: 'MONITOR', nucleoId: jardim, passwordHash },
       { name: 'Lucas Nascimento', email: 'lucas@meuplantio.app', role: 'MONITOR', nucleoId: byName('Flor do Norte'), passwordHash },
       { name: 'Julio Cesar', email: 'julio@meuplantio.app', role: 'MONITOR', nucleoId: byName('Menino Deus'), passwordHash },
