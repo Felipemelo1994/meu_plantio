@@ -31,7 +31,7 @@ import { BackgroundBlurTarget } from '@/components/glass/BlurTargets';
 import { TAB_BAR_SPACE } from '@/components/glass/GlassTabBar';
 import { plantPoints, PlantsExploreMap, type MapHandle } from '@/components/PlantLocationMap';
 import { PlantQuickCard } from '@/components/PlantQuickCard';
-import { LogoRefreshScrollView } from '@/components/LogoRefresh';
+import { LogoRefreshScrollView, type SheetLink } from '@/components/LogoRefresh';
 import { PlantDetailPanel } from '@/components/PlantDetailPanel';
 import { AddPlantPanel } from '@/components/AddPlantPanel';
 import { EditPlantPanel } from '@/components/panels/EditPlantPanel';
@@ -258,6 +258,22 @@ export default function HomeScreen() {
   }, [snap]);
   const hideKeyboard = () => Keyboard.dismiss();
 
+  // Solta a folha arrastada (pelo traço do topo ou pela lista): vai para a posição mais próxima de onde o embalo
+  // do dedo a levaria
+  const settleSheet = (velocityY: number) => {
+    'worklet';
+    const projected = y.value + velocityY * 0.18;
+    const options: [Snap, number][] = [
+      ['full', FULL],
+      ['mid', MID],
+      ['collapsed', COLLAPSED],
+    ];
+    let best = options[0];
+    for (const o of options) if (Math.abs(o[1] - projected) < Math.abs(best[1] - projected)) best = o;
+    y.set(withSpring(best[1], { ...SNAP_SPRING, velocity: velocityY }));
+    scheduleOnRN(setSnap, best[0]);
+  };
+
   const pan = usePanGesture({
     activeOffsetY: [-8, 8],
     failOffsetX: [-20, 20],
@@ -281,19 +297,11 @@ export default function HomeScreen() {
     },
     onDeactivate: (e) => {
       'worklet';
-      // Para onde a folha iria com o embalo do dedo: escolhe a posição mais próxima disso
-      const projected = y.value + e.velocityY * 0.18;
-      const options: [Snap, number][] = [
-        ['full', FULL],
-        ['mid', MID],
-        ['collapsed', COLLAPSED],
-      ];
-      let best = options[0];
-      for (const o of options) if (Math.abs(o[1] - projected) < Math.abs(best[1] - projected)) best = o;
-      y.set(withSpring(best[1], { ...SNAP_SPRING, velocity: e.velocityY }));
-      scheduleOnRN(setSnap, best[0]);
+      settleSheet(e.velocityY);
     },
   });
+  // A lista também move a folha: com ela abaixo do topo, arrastar a lista leva a folha junto (ver SheetLink)
+  const sheetLink: SheetLink = { y, top: FULL, bottom: COLLAPSED, open: snap === 'full', settle: settleSheet };
 
   const sheetStyle = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }] }));
   // Borda de cima do que está embaixo (folha ou cartão): os botões do mapa e o resumo acompanham
@@ -574,7 +582,7 @@ export default function HomeScreen() {
         style={[styles.controls, controlsStyle]}
         onLayout={(e) => colH.set(e.nativeEvent.layout.height)}
       >
-        {/* Modo do mapa: plano, 3D, relevo ou topográfico */}
+        {/* Modo do mapa: plano, satélite, 3D, relevo ou topográfico */}
         <View style={styles.pill}>
           <FrostGlass radius={22} />
           <Pressable
@@ -718,10 +726,12 @@ export default function HomeScreen() {
             </ScrollView>
           </View>
 
-          {/* Lista de plantas (as mesmas que aparecem no mapa); puxar para baixo atualiza, com o logo girando */}
+          {/* Lista de plantas (as mesmas que aparecem no mapa). Arrastá-la com a folha abaixo do topo move a folha;
+              com a folha no topo, puxar para baixo no começo dela atualiza, com o logo se formando */}
           <LogoRefreshScrollView
             refreshing={refreshing}
             onRefresh={reload}
+            sheet={sheetLink}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
