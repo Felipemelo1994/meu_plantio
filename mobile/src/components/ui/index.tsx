@@ -1,6 +1,5 @@
 import { Children, isValidElement, type ReactNode } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { AppIcon, type AppIconName } from '../AppIcon';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
@@ -10,9 +9,10 @@ import { GlassLayer } from '../glass/GlassLayer';
 import { GlassSurface } from '../glass/GlassSurface';
 import { PressableScale } from '../glass/PressableScale';
 import { TAB_BAR_SPACE } from '../glass/GlassTabBar';
-import { useTheme } from '@/theme/ThemeProvider';
-import { brand, fonts, motion, radius, spacing, type as t } from '@/theme/tokens';
+import { useTheme, useColors, useStyles } from '@/theme/ThemeProvider';
+import { brand, fadeIn, fonts, motion, radius, spacing, type as t, type Palette } from '@/theme/tokens';
 import type { FertilizationStatus } from '@/lib/api';
+import { LogoSpinner } from '@/components/LogoRefresh';
 
 /* ---------- Animação de entrada (sobe e aparece, em cascata pelo índice) ---------- */
 export function Appear({ index = 0, children, style }: { index?: number; children: ReactNode; style?: StyleProp<ViewStyle> }) {
@@ -47,6 +47,8 @@ export function Screen({
   contentStyle?: ViewStyle;
   glow?: GlowLevel;
 }) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   const bottom = withTabBar ? TAB_BAR_SPACE : footer ? 120 : spacing.xxl;
   const items = Children.toArray(children).map((child, i) => (
     <Appear key={isValidElement(child) && child.key != null ? child.key : i} index={i}>
@@ -70,7 +72,7 @@ export function Screen({
       {footer ? (
         <>
           {/* Degradê verde bem escuro atrás dos botões fixos: o conteúdo "some" por baixo deles sem formar uma faixa preta */}
-          <LinearGradient pointerEvents="none" colors={['rgba(3,14,8,0)', 'rgba(3,14,8,0.86)', 'rgba(3,14,8,0.97)']} locations={[0, 0.45, 1]} style={styles.footerFade} />
+          <LinearGradient pointerEvents="none" {...fadeIn(colors.veil, 0.97, 0.45)} style={styles.footerFade} />
           <Appear index={items.length} style={styles.footer}>
             {footer}
           </Appear>
@@ -82,6 +84,8 @@ export function Screen({
 
 /* ---------- Avatar (iniciais em vidro verde ou foto) ---------- */
 export function Avatar({ name, uri, size = 48 }: { name: string; uri?: string | null; size?: number }) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   const initials = name
     .split(' ')
     .filter(Boolean)
@@ -93,7 +97,7 @@ export function Avatar({ name, uri, size = 48 }: { name: string; uri?: string | 
   return (
     <View style={[shape, styles.center]}>
       <GlassLayer radius={size / 2} tone="accent" />
-      <Text style={{ color: '#fff', fontFamily: fonts.semibold, fontSize: size * 0.36 }}>{initials}</Text>
+      <Text style={{ color: colors.onAccent, fontFamily: fonts.semibold, fontSize: size * 0.36 }}>{initials}</Text>
     </View>
   );
 }
@@ -101,7 +105,7 @@ export function Avatar({ name, uri, size = 48 }: { name: string; uri?: string | 
 /* ---------- Ícone em círculo de vidro (como os logos das listas) ---------- */
 export function IconCircle({
   icon,
-  color = '#FFFFFF',
+  color,
   size = 44,
   tint,
 }: {
@@ -110,22 +114,27 @@ export function IconCircle({
   size?: number;
   tint?: string;
 }) {
+  const styles = useStyles(makeStyles);
+  const { text } = useColors();
+  const ink = color ?? text;
   return (
     <View style={[styles.center, { width: size, height: size, borderRadius: size / 2 }]}>
       <GlassLayer radius={size / 2} fill={tint ? [tint, tint] : undefined} />
-      <AppIcon name={icon} size={size * 0.45} color={color} />
+      <AppIcon name={icon} size={size * 0.45} color={ink} />
     </View>
   );
 }
 
 /* ---------- Status de adubamento ---------- */
-export const statusMeta: Record<FertilizationStatus, { label: string; color: string; icon: keyof typeof Ionicons.glyphMap }> = {
+export const statusMeta: Record<FertilizationStatus, { label: string; color: string; icon: AppIconName }> = {
   ADUBADA: { label: 'Adubada', color: brand.greenLight, icon: 'leaf' },
   PROXIMA: { label: 'Próxima do adubamento', color: brand.warning, icon: 'time' },
   NAO_ADUBADA: { label: 'Não adubada', color: brand.danger, icon: 'alert-circle' },
 };
 
 export function StatusBadge({ status, compact }: { status: FertilizationStatus; compact?: boolean }) {
+  const styles = useStyles(makeStyles);
+  const colors = useColors();
   const m = statusMeta[status];
   // Nas listas: só o ícone na cor do status, sem a cápsula
   if (compact) {
@@ -140,13 +149,14 @@ export function StatusBadge({ status, compact }: { status: FertilizationStatus; 
       {/* Cápsula de vidro tingida com a cor do status */}
       <GlassLayer radius={12} fill={[m.color + '33', m.color + '14']} rim={m.color + '55'} />
       <AppIcon name={m.icon} size={12} color={m.color} />
-      <Text style={[styles.badgeText, { color: m.color }]}>{m.label}</Text>
+      <Text style={[styles.badgeText, { color: colors.vivid(m.color) }]}>{m.label}</Text>
     </View>
   );
 }
 
 /* ---------- Cabeçalho de seção ("Plantas recentes ........ Ver todas") ---------- */
 export function SectionHeader({ title, action, onAction }: { title: string; action?: string; onAction?: () => void }) {
+  const styles = useStyles(makeStyles);
   const { colors } = useTheme();
   return (
     <View style={styles.sectionHeader}>
@@ -162,6 +172,7 @@ export function SectionHeader({ title, action, onAction }: { title: string; acti
 
 /* ---------- Cartão de informações (chave → valor, com divisórias finas) ---------- */
 export function InfoCard({ title, rows, right }: { title?: string; rows: [string, string | undefined | null][]; right?: ReactNode }) {
+  const styles = useStyles(makeStyles);
   const { colors } = useTheme();
   return (
     <GlassSurface style={styles.infoCard}>
@@ -200,6 +211,7 @@ export function ListRow({
   /** Linha fina no topo (para listas agrupadas). */
   separator?: boolean;
 }) {
+  const styles = useStyles(makeStyles);
   const { colors } = useTheme();
   const highlight = useSharedValue(0);
   const bg = useAnimatedStyle(() => ({ opacity: highlight.value }));
@@ -237,6 +249,7 @@ export function ListRow({
 
 /* ---------- Grupo de itens dentro de um cartão ---------- */
 export function ListGroup({ children }: { children: ReactNode }) {
+  const styles = useStyles(makeStyles);
   return <GlassSurface style={styles.group}>{children}</GlassSurface>;
 }
 
@@ -249,7 +262,7 @@ export function MenuRow({
   danger,
   separator,
 }: {
-  icon: keyof typeof Ionicons.glyphMap;
+  icon: AppIconName;
   title: string;
   description: string;
   onPress: () => void;
@@ -263,14 +276,15 @@ export function MenuRow({
       subtitle={description}
       onPress={onPress}
       separator={separator}
-      leading={<IconCircle icon={icon} color={danger ? brand.danger : '#FFFFFF'} tint={danger ? 'rgba(255,111,111,0.12)' : undefined} />}
-      trailing={<Ionicons name="chevron-forward" size={18} color={colors.textMuted} />}
+      leading={<IconCircle icon={icon} color={danger ? brand.danger : colors.text} tint={danger ? 'rgba(255,111,111,0.12)' : undefined} />}
+      trailing={<AppIcon name="chevron-forward" size={18} color={colors.textMuted} />}
     />
   );
 }
 
 /* ---------- Botão-tile (ícone em cima, rótulo embaixo) ---------- */
 export function ActionTile({ icon, label, onPress }: { icon: AppIconName; label: string; onPress: () => void }) {
+  const styles = useStyles(makeStyles);
   const { colors } = useTheme();
   return (
     <PressableScale onPress={onPress} style={styles.flex} scaleTo={0.92} accessibilityRole="button" accessibilityLabel={label}>
@@ -290,14 +304,16 @@ export function SectionTitle({ children }: { children: string }) {
 }
 
 export function Loading() {
+  const styles = useStyles(makeStyles);
   return (
     <View style={[styles.flex, styles.center, { padding: spacing.xxl }]}>
-      <ActivityIndicator color={brand.accent} size="large" />
+      <LogoSpinner size={40} />
     </View>
   );
 }
 
-export function EmptyState({ icon, title, message }: { icon: keyof typeof Ionicons.glyphMap; title: string; message?: string }) {
+export function EmptyState({ icon, title, message }: { icon: AppIconName; title: string; message?: string }) {
+  const styles = useStyles(makeStyles);
   const { colors } = useTheme();
   return (
     <Appear style={[styles.center, { padding: spacing.xxl, gap: spacing.md }]}>
@@ -309,6 +325,7 @@ export function EmptyState({ icon, title, message }: { icon: keyof typeof Ionico
 }
 
 export function Stepper({ value, min, max, onChange }: { value: number; min: number; max: number; onChange: (v: number) => void }) {
+  const styles = useStyles(makeStyles);
   const { colors } = useTheme();
   const btn = (delta: number, icon: 'remove' | 'add') => {
     const disabled = delta < 0 ? value <= min : value >= max;
@@ -337,13 +354,13 @@ export function Stepper({ value, min, max, onChange }: { value: number; min: num
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   flex: { flex: 1 },
   center: { alignItems: 'center', justifyContent: 'center' },
   content: { paddingHorizontal: spacing.lg, paddingTop: spacing.xs, gap: spacing.md },
   footer: { position: 'absolute', left: spacing.lg, right: spacing.lg, bottom: spacing.xxl, flexDirection: 'row', gap: spacing.md },
   footerFade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 150 },
-  avatarRing: { borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.2)' },
+  avatarRing: { borderWidth: 1.5, borderColor: colors.ink(0.2) },
   badge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -361,7 +378,7 @@ const styles = StyleSheet.create({
   infoRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md, paddingVertical: spacing.md },
   infoValue: { flexShrink: 1, textAlign: 'right' },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.md, paddingHorizontal: spacing.xs, minHeight: 68 },
-  rowHighlight: { backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: radius.md },
+  rowHighlight: { backgroundColor: colors.ink(0.05), borderRadius: radius.md },
   rowTitle: { fontFamily: fonts.medium, fontSize: 15 },
   rowSubtitle: { fontFamily: fonts.regular, fontSize: 12, marginTop: 1 },
   group: { paddingHorizontal: spacing.md, paddingVertical: spacing.xs },
