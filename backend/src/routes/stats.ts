@@ -15,7 +15,28 @@ import { canSeeNucleo, scopeOf, visibleNucleoIds } from '../lib/scope';
 import { currentUser, requireAuth } from '../middleware/auth';
 import { publicRegion } from './regions';
 
-const { nucleos, plants, fertilizations, regions } = schema;
+const { nucleos, plants, fertilizations, regions, plantios } = schema;
+
+/** Áreas desenhadas no mapa: a do núcleo e as dos plantios dele. */
+async function areasOf(nucleoIds: string[] | null) {
+  const none = ['00000000-0000-0000-0000-000000000000'];
+  const [nucleoRows, plantioRows] = await Promise.all([
+    db.query.nucleos.findMany({
+      where: nucleoIds ? inArray(nucleos.id, nucleoIds.length ? nucleoIds : none) : undefined,
+      columns: { id: true, name: true, area: true },
+    }),
+    db.query.plantios.findMany({
+      where: nucleoIds ? inArray(plantios.nucleoId, nucleoIds.length ? nucleoIds : none) : undefined,
+      orderBy: [asc(plantios.name)],
+    }),
+  ]);
+  return [
+    ...nucleoRows
+      .filter((n) => n.area)
+      .map((n) => ({ id: n.id, kind: 'nucleo' as const, nucleoId: n.id, name: n.name, area: n.area! })),
+    ...plantioRows.map((p) => ({ id: p.id, kind: 'plantio' as const, nucleoId: p.nucleoId, name: p.name, area: p.area })),
+  ];
+}
 
 /**
  * Estatísticas para o dashboard web (somente leitura).
@@ -80,6 +101,8 @@ statsRouter.get('/overview', async (req, res) => {
       nucleoIds: visibleNucleos.filter((n) => n.regionId === r.id).map((n) => n.id),
     })),
     region: selected ? publicRegion(selected) : null,
+    /** Áreas dos núcleos e plantios mostrados. */
+    areas: await areasOf(ids),
   });
 });
 
@@ -107,6 +130,7 @@ statsRouter.get('/nucleos/:id', async (req, res) => {
     },
     with: {
       monitor: { columns: { id: true, name: true } },
+      plantio: { columns: { id: true, name: true } },
       fertilizations: { columns: { type: true, date: true } },
     },
     orderBy: [desc(plants.plantedAt)],
@@ -119,6 +143,7 @@ statsRouter.get('/nucleos/:id', async (req, res) => {
       fertilizationPeriodMonths: nucleo.fertilizationPeriodMonths,
       region: publicRegion(nucleo.region),
     },
+    areas: await areasOf([nucleo.id]),
     ...summarizeNucleo(rows, nucleo.fertilizationPeriodMonths, period),
   });
 });
@@ -131,6 +156,7 @@ statsRouter.get('/plants/:id', async (req, res) => {
     with: {
       nucleo: true,
       monitor: { columns: { id: true, name: true } },
+      plantio: { columns: { id: true, name: true } },
       fertilizations: {
         orderBy: [desc(fertilizations.date)],
         with: { registeredBy: { columns: { id: true, name: true } } },

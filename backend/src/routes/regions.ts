@@ -3,10 +3,12 @@ import { z } from 'zod';
 import { asc, count, eq } from 'drizzle-orm';
 import { db, schema } from '../db';
 import { HttpError, notFound } from '../lib/errors';
+import { ringSchema } from '../lib/geo';
+import { plantiosOf, syncPlantios } from '../lib/plantios';
 import { canSeeNucleo, isCoordinator, isGeneral, regionLabel, regionOfNucleo, scopeOf, UFS } from '../lib/scope';
 import { currentUser, requireAuth, requireRole, type AuthUser } from '../middleware/auth';
 
-const { regions, nucleos, users, plants } = schema;
+const { regions, nucleos, users, plants, plantios } = schema;
 
 type RegionRow = typeof regions.$inferSelect;
 
@@ -35,6 +37,19 @@ const nucleoSchema = z.object({
   name: z.string().trim().min(2, 'Informe o nome do núcleo'),
   regionId: z.string().uuid('Selecione uma região'),
   fertilizationPeriodMonths: z.coerce.number().int().min(3, 'Mínimo de 3 meses').max(6, 'Máximo de 6 meses').optional(),
+  /** Área do núcleo no mapa: obrigatória ao criar. */
+  area: ringSchema('do núcleo').optional(),
+  /** Plantios do núcleo (lista completa: os que ficarem de fora são removidos). */
+  plantios: z
+    .array(
+      z.object({
+        id: z.string().uuid().optional(),
+        name: z.string().trim().min(2, 'Informe o nome do plantio'),
+        area: ringSchema('do plantio'),
+      }),
+    )
+    .max(50, 'Plantios demais (máximo 50)')
+    .optional(),
 });
 
 /** Mensagens claras para nomes e números repetidos (violação de UNIQUE no Postgres). */
@@ -52,17 +67,19 @@ regionsRouter.use(requireAuth);
 regionsRouter.get('/', async (req, res) => {
   const scope = await scopeOf(currentUser(req));
   const regionId = scope.kind === 'region' ? scope.regionId : scope.kind === 'nucleo' ? await regionOfNucleo(scope.nucleoId) : undefined;
-  const [regionRows, userCounts, plantCounts] = await Promise.all([
+  const [regionRows, userCounts, plantCounts, plantioPlants] = await Promise.all([
     db.query.regions.findMany({
       where: regionId ? eq(regions.id, regionId) : undefined,
       orderBy: [asc(regions.number)],
-      with: { nucleos: { orderBy: [asc(nucleos.name)] } },
+      with: { nucleos: { orderBy: [asc(nucleos.name)], with: { plantios: { orderBy: [asc(plantios.name)] } } } },
     }),
     db.select({ nucleoId: users.nucleoId, n: count() }).from(users).groupBy(users.nucleoId),
     db.select({ nucleoId: plants.nucleoId, n: count() }).from(plants).where(eq(plants.status, 'ATIVA')).groupBy(plants.nucleoId),
+    db.select({ plantioId: plants.plantioId, n: count() }).from(plants).where(eq(plants.status, 'ATIVA')).groupBy(plants.plantioId),
   ]);
   const usersBy = new Map(userCounts.map((r) => [r.nucleoId, r.n]));
   const plantsBy = new Map(plantCounts.map((r) => [r.nucleoId, r.n]));
+  const perPlantio = new Map(plantioPlants.map((r) => [r.plantioId, r.n]));
   res.json(
     regionRows.map((r) => ({
       ...publicRegion(r),
@@ -75,6 +92,8 @@ regionsRouter.get('/', async (req, res) => {
           fertilizationPeriodMonths: n.fertilizationPeriodMonths,
           users: usersBy.get(n.id) ?? 0,
           activePlants: plantsBy.get(n.id) ?? 0,
+          area: n.area ?? null,
+          plantios: n.plantios.map((p) => ({ id: p.id, name: p.name, area: p.area, activePlants: perPlantio.get(p.id) ?? 0 })),
         })),
     })),
   );
@@ -136,43 +155,49 @@ async function loadNucleo(id: string) {
   return row;
 }
 
-const nucleoOut = (n: Awaited<ReturnType<typeof loadNucleo>>) => ({
+const nucleoOut = async (n: Awaited<ReturnType<typeof loadNucleo>>) => ({
   id: n.id,
   name: n.name,
   fertilizationPeriodMonths: n.fertilizationPeriodMonths,
   region: publicRegion(n.region),
+  area: n.area ?? null,
+  plantios: (await plantiosOf(n.id)).map((p) => ({ id: p.id, name: p.name, area: p.area })),
 });
 
 nucleosRouter.post('/', requireAuth, async (req, res) => {
   const me = currentUser(req);
-  const data = nucleoSchema.parse(req.body);
+  const { plantios: plantioList, ...data } = nucleoSchema.parse(req.body);
   if (!(await db.query.regions.findFirst({ where: eq(regions.id, data.regionId) }))) throw new HttpError(400, 'Região inválida');
   await assertCanManageRegion(me, data.regionId);
-  const [created] = await db
-    .insert(nucleos)
-    .values(data)
-    .returning({ id: nucleos.id })
+  if (!data.area) throw new HttpError(400, 'Desenhe a área do núcleo no mapa');
+  const id = await db
+    .transaction(async (tx) => {
+      const [created] = await tx.insert(nucleos).values(data).returning({ id: nucleos.id });
+      if (plantioList?.length) await syncPlantios(created.id, plantioList, tx);
+      return created.id;
+    })
     .catch((e) => friendlyUnique(e, `Já existe um núcleo chamado ${data.name}`));
-  res.status(201).json(nucleoOut(await loadNucleo(created.id)));
+  res.status(201).json(await nucleoOut(await loadNucleo(id)));
 });
 
 nucleosRouter.patch('/:id', requireAuth, async (req, res) => {
   const me = currentUser(req);
   const current = await loadNucleo(String(req.params.id));
   await assertCanManageRegion(me, current.regionId);
-  const data = nucleoSchema.partial().parse(req.body);
+  const { plantios: plantioList, ...data } = nucleoSchema.partial().parse(req.body);
   if (data.regionId && data.regionId !== current.regionId) {
     if (!isGeneral(me)) throw new HttpError(403, 'Só o Coordenador Geral muda o núcleo de região');
     if (!(await db.query.regions.findFirst({ where: eq(regions.id, data.regionId) }))) throw new HttpError(400, 'Região inválida');
   }
-  if (Object.keys(data).length) {
+  if (Object.keys(data).length || plantioList) {
     await db
-      .update(nucleos)
-      .set(data)
-      .where(eq(nucleos.id, current.id))
+      .transaction(async (tx) => {
+        if (Object.keys(data).length) await tx.update(nucleos).set(data).where(eq(nucleos.id, current.id));
+        if (plantioList) await syncPlantios(current.id, plantioList, tx);
+      })
       .catch((e) => friendlyUnique(e, `Já existe um núcleo chamado ${data.name}`));
   }
-  res.json(nucleoOut(await loadNucleo(current.id)));
+  res.json(await nucleoOut(await loadNucleo(current.id)));
 });
 
 /** Só remove núcleos sem pessoas e sem plantas (nada se perde por engano). */

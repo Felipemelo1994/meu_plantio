@@ -3,6 +3,7 @@ import {
   doublePrecision,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   text,
@@ -19,6 +20,9 @@ export const plantStatusEnum = pgEnum('plant_status', ['ATIVA', 'FINALIZADA']);
 export const themeEnum = pgEnum('theme', ['CLARO', 'ESCURO']);
 
 export type Role = (typeof roleEnum.enumValues)[number];
+
+/** Contorno de uma área no mapa: pontos [longitude, latitude], sem repetir o primeiro no fim. */
+export type Ring = [number, number][];
 
 const timestamps = {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -44,8 +48,28 @@ export const nucleos = pgTable('nucleos', {
     .references(() => regions.id),
   /** Período de adubamento (3 a 6 meses) válido para todas as plantas do núcleo. */
   fertilizationPeriodMonths: integer('fertilization_period_months').notNull().default(3),
+  /** Área do núcleo desenhada no mapa (obrigatória nos núcleos novos; os antigos podem não ter). */
+  area: jsonb('area').$type<Ring>(),
   ...timestamps,
 });
+
+/**
+ * Plantio: uma área de plantio do núcleo. O núcleo pode ter vários, e um plantio pode ficar fora da área do núcleo.
+ * Cada planta cai no plantio que contém o local dela.
+ */
+export const plantios = pgTable(
+  'plantios',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    nucleoId: uuid('nucleo_id')
+      .notNull()
+      .references(() => nucleos.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    area: jsonb('area').$type<Ring>().notNull(),
+    ...timestamps,
+  },
+  (t) => [index('plantios_nucleo_idx').on(t.nucleoId)],
+);
 
 export const users = pgTable('users', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -77,6 +101,8 @@ export const plants = pgTable(
     finishReason: text('finish_reason'),
     finishDescription: text('finish_description'),
     nucleoId: uuid('nucleo_id').notNull().references(() => nucleos.id),
+    /** Plantio em que a planta está (calculado pelo local; nulo se ficar fora de todos). */
+    plantioId: uuid('plantio_id').references(() => plantios.id, { onDelete: 'set null' }),
     createdById: uuid('created_by_id').notNull().references(() => users.id),
     ...timestamps,
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
@@ -111,6 +137,12 @@ export const nucleosRelations = relations(nucleos, ({ one, many }) => ({
   region: one(regions, { fields: [nucleos.regionId], references: [regions.id] }),
   users: many(users),
   plants: many(plants),
+  plantios: many(plantios),
+}));
+
+export const plantiosRelations = relations(plantios, ({ one, many }) => ({
+  nucleo: one(nucleos, { fields: [plantios.nucleoId], references: [nucleos.id] }),
+  plants: many(plants),
 }));
 
 export const usersRelations = relations(users, ({ one }) => ({
@@ -120,6 +152,7 @@ export const usersRelations = relations(users, ({ one }) => ({
 export const plantsRelations = relations(plants, ({ one, many }) => ({
   nucleo: one(nucleos, { fields: [plants.nucleoId], references: [nucleos.id] }),
   monitor: one(users, { fields: [plants.monitorId], references: [users.id] }),
+  plantio: one(plantios, { fields: [plants.plantioId], references: [plantios.id] }),
   fertilizations: many(fertilizations),
 }));
 

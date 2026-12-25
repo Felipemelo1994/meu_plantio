@@ -29,6 +29,8 @@ export interface PlantInput {
   finishedAt: Date | null;
   finishReason: string | null;
   monitor: { id: string; name: string } | null;
+  /** Plantio em que a planta está (pelo local), quando há. */
+  plantio?: { id: string; name: string } | null;
   fertilizations: FertilizationInput[];
 }
 
@@ -153,6 +155,7 @@ export function plantRow(p: PlantInput, periodMonths: number, now: Date) {
     species: p.species,
     planterName: p.planterName,
     monitor: p.monitor,
+    plantio: p.plantio ?? null,
     plantedAt: p.plantedAt,
     photoUrl: p.photoUrl,
     latitude: p.latitude,

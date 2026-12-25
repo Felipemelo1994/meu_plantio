@@ -177,11 +177,65 @@ describe('regiões e núcleos', () => {
     assert.equal((await api('/regions', { method: 'POST', json: { number: 97, name: 'X', ufs: [] } })).status, 400);
   });
 
-  it('cria núcleo na região', async () => {
+  // Quadrado de ~200 m em volta de (-3.04, -60.02)
+  const square = (lat: number, lon: number, d = 0.001) => [
+    [lon - d, lat - d],
+    [lon + d, lat - d],
+    [lon + d, lat + d],
+    [lon - d, lat + d],
+  ];
+
+  it('núcleo novo precisa da área', async () => {
     const r = await api('/nucleos', { method: 'POST', json: { name, regionId } });
-    assert.equal(r.status, 201);
+    assert.equal(r.status, 400);
+    assert.match(r.body.message, /área do núcleo/);
+    const short = await api('/nucleos', { method: 'POST', json: { name, regionId, area: [[-60, -3], [-60.1, -3]] } });
+    assert.equal(short.status, 400);
+  });
+
+  it('cria núcleo na região com área e plantios', async () => {
+    const area = [...square(-3.5, -60.5), square(-3.5, -60.5)[0]]; // fechado: a repetição sai
+    const r = await api('/nucleos', {
+      method: 'POST',
+      json: { name, regionId, area, plantios: [{ name: 'Plantio A', area: square(-3.6, -60.6) }] },
+    });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.equal(r.body.region.number, 98);
+    assert.equal(r.body.area.length, 4);
+    assert.equal(r.body.plantios.length, 1);
     nucleoId = r.body.id;
+  });
+
+  it('não aceita dois plantios com o mesmo nome', async () => {
+    const r = await api(`/nucleos/${nucleoId}`, {
+      method: 'PATCH',
+      json: { plantios: [{ name: 'Igual', area: square(-3, -60) }, { name: 'igual', area: square(-3.1, -60) }] },
+    });
+    assert.equal(r.status, 400);
+  });
+
+  it('planta cai no plantio que contém o local', async () => {
+    const me = (await api('/auth/me')).body;
+    const jardim = me.nucleoId;
+    const set = await api(`/nucleos/${jardim}`, { method: 'PATCH', json: { plantios: [{ name: 'Plantio Teste', area: square(-3.04, -60.02) }] } });
+    assert.equal(set.status, 200, JSON.stringify(set.body));
+    const plantioId = set.body.plantios[0].id;
+    const p = await api('/plants', {
+      method: 'POST',
+      json: { species: 'Planta no plantio', planterName: 'Teste', plantedAt: '2026-02-01', latitude: -3.04, longitude: -60.02 },
+    });
+    assert.equal(p.body.plantio?.id, plantioId);
+    const moved = await api(`/plants/${p.body.id}`, { method: 'PATCH', json: { latitude: -3.2 } });
+    assert.equal(moved.body.plantio, null);
+    // Plantio novo sobre o local: a planta passa para ele sozinha
+    await api(`/plants/${p.body.id}`, { method: 'PATCH', json: { latitude: -3.04 } });
+    const renamed = await api(`/nucleos/${jardim}`, { method: 'PATCH', json: { plantios: [{ id: plantioId, name: 'Renomeado', area: square(-3.04, -60.02) }] } });
+    assert.equal(renamed.body.plantios[0].name, 'Renomeado');
+    assert.equal((await api(`/plants/${p.body.id}`)).body.plantio?.name, 'Renomeado');
+    // Sem plantios: a planta fica sem plantio
+    await api(`/nucleos/${jardim}`, { method: 'PATCH', json: { plantios: [] } });
+    assert.equal((await api(`/plants/${p.body.id}`)).body.plantio, null);
+    assert.equal((await api(`/plants/${p.body.id}`, { method: 'DELETE' })).status, 204);
   });
 
   it('não remove região com núcleos', async () => {

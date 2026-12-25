@@ -4,6 +4,7 @@ import { and, desc, eq, ilike, type SQL } from 'drizzle-orm';
 import { db, schema } from '../db';
 import { HttpError, notFound } from '../lib/errors';
 import { computeStatus } from '../lib/fertilization';
+import { plantioForPoint } from '../lib/plantios';
 import { currentUser, requireAuth } from '../middleware/auth';
 
 const { plants, fertilizations } = schema;
@@ -17,6 +18,7 @@ async function loadPlants(where: SQL) {
     with: {
       nucleo: true,
       monitor: { columns: { id: true, name: true } },
+      plantio: { columns: { id: true, name: true } },
       fertilizations: { orderBy: [desc(fertilizations.date)] },
     },
     orderBy: [desc(plants.plantedAt)],
@@ -80,9 +82,10 @@ plantsRouter.post('/', async (req, res) => {
   const me = currentUser(req);
   const { initialFertilization, ...data } = plantSchema.parse(req.body);
   const id = await db.transaction(async (tx) => {
+    const plantioId = await plantioForPoint(me.nucleoId, data.latitude, data.longitude, tx);
     const [created] = await tx
       .insert(plants)
-      .values({ ...data, nucleoId: me.nucleoId, createdById: me.id })
+      .values({ ...data, plantioId, nucleoId: me.nucleoId, createdById: me.id })
       .returning({ id: plants.id });
     if (initialFertilization) {
       await tx.insert(fertilizations).values({
@@ -99,9 +102,19 @@ plantsRouter.post('/', async (req, res) => {
 
 plantsRouter.patch('/:id', async (req, res) => {
   const me = currentUser(req);
-  await getPlantOr404(req.params.id, me.nucleoId);
+  const before = await getPlantOr404(req.params.id, me.nucleoId);
   const { initialFertilization: _ignored, ...data } = plantSchema.partial().parse(req.body);
-  if (Object.keys(data).length) await db.update(plants).set(data).where(eq(plants.id, req.params.id));
+  if (Object.keys(data).length) {
+    // Local mudou: a planta pode ter mudado de plantio
+    const moved = data.latitude !== undefined || data.longitude !== undefined;
+    const plantioId = moved
+      ? await plantioForPoint(me.nucleoId, data.latitude !== undefined ? data.latitude : before.latitude, data.longitude !== undefined ? data.longitude : before.longitude)
+      : undefined;
+    await db
+      .update(plants)
+      .set({ ...data, ...(moved ? { plantioId } : {}) })
+      .where(eq(plants.id, req.params.id));
+  }
   res.json(serializePlant(await getPlantOr404(req.params.id, me.nucleoId)));
 });
 
