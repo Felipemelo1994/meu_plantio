@@ -4,7 +4,6 @@ import {
   Image,
   Keyboard,
   Pressable,
-  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,7 +13,6 @@ import {
   type TextInputInstance,
 } from 'react-native';
 import { useNavigation } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
@@ -28,10 +26,12 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { GlassLayer, PressableScale } from '@/components/glass';
+import { FrostGlass, PressableScale } from '@/components/glass';
+import { BackgroundBlurTarget } from '@/components/glass/BlurTargets';
 import { TAB_BAR_SPACE } from '@/components/glass/GlassTabBar';
 import { plantPoints, PlantsExploreMap, type MapHandle } from '@/components/PlantLocationMap';
 import { PlantQuickCard } from '@/components/PlantQuickCard';
+import { LogoRefreshScrollView } from '@/components/LogoRefresh';
 import { PlantDetailPanel } from '@/components/PlantDetailPanel';
 import { AddPlantPanel } from '@/components/AddPlantPanel';
 import { EditPlantPanel } from '@/components/panels/EditPlantPanel';
@@ -45,35 +45,45 @@ import { UsersPanel } from '@/components/panels/UsersPanel';
 import { onPanelRequest, setPanelTab, setTabBarHidden, type Panel } from '@/lib/homeEvents';
 import { RoundButton, SHEET_RADIUS } from '@/components/sheet';
 import { SectionTitle } from '@/components/profile/ProfileView';
-import { AppIcon, QR_ICON, type AppIconName } from '@/components/AppIcon';
+import { AppIcon, NUCLEO_ICON, QR_ICON, type AppIconName } from '@/components/AppIcon';
+import { MapModeSheet } from '@/components/MapModeSheet';
+import { ScopeSheet } from '@/components/ScopeSheet';
 import { Avatar, EmptyState, Loading, StatusBadge, statusMeta } from '@/components/ui';
 import { api, type Dashboard, type FertilizationStatus, type Plant } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { regionCorners } from '@/lib/brStates';
+import { ringsBounds } from '@/lib/geo';
 import { useBottomInset } from '@/lib/insets';
 import { formatDate, formatPercent } from '@/lib/format';
+import { scopeKey, useScope } from '@/lib/scope';
 import { useFocusQuery } from '@/lib/useAsync';
-import { useTheme } from '@/theme/ThemeProvider';
-import { brand, fonts, spacing, type as t } from '@/theme/tokens';
+import { useTheme, useColors, useStyles } from '@/theme/ThemeProvider';
+import { brand, fadeOut, fonts, spacing, type as t, type Palette } from '@/theme/tokens';
 
 const logo = require('../../../../assets/images/logo.png');
 
-const SHEET_TOP = '#0E2016';
-const SHEET_BG = '#050A07';
 /** Blocos escuros no estilo do perfil (atalhos, busca, filtros e plantas da lista). */
-const TILE = {
-  borderRadius: 18,
-  backgroundColor: 'rgba(255,255,255,0.06)',
-  borderWidth: StyleSheet.hairlineWidth,
-  borderColor: 'rgba(255,255,255,0.12)',
-} as const;
-const CONTROL_GLASS = ['rgba(10,22,15,0.86)', 'rgba(6,14,9,0.92)'] as const;
+const tile = (colors: Palette) =>
+  ({
+    borderRadius: 18,
+    backgroundColor: colors.pane,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.paneRim,
+  }) as const;
 /** Mola das posições da folha: firme, sem quicar demais. */
 const SNAP_SPRING = { damping: 22, stiffness: 210, mass: 0.9 };
 const STATUSES: FertilizationStatus[] = ['ADUBADA', 'PROXIMA', 'NAO_ADUBADA'];
-const FILTER_LABEL: Record<FertilizationStatus, string> = { ADUBADA: 'Adubadas', PROXIMA: 'Próximas', NAO_ADUBADA: 'Não adubadas' };
+// Filtro da lista e do mapa: um status ou "A adubar" (não adubadas + próximas, o que pede atenção)
+type ListFilter = FertilizationStatus | 'A_ADUBAR';
+const FILTER_LABEL: Record<ListFilter, string> = {
+  A_ADUBAR: 'A adubar',
+  ADUBADA: 'Adubadas',
+  PROXIMA: 'Próximas',
+  NAO_ADUBADA: 'Não adubadas',
+};
+const matches = (f: ListFilter | null, s: FertilizationStatus) => !f || f === s || (f === 'A_ADUBAR' && s !== 'ADUBADA');
 
-const HERO_SHADOW = { textShadowColor: 'rgba(0,0,0,0.9)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 10 };
+const heroShadow = (colors: Palette) => ({ textShadowColor: colors.textShadow, textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 10 });
 
 type Snap = 'full' | 'mid' | 'collapsed';
 
@@ -88,6 +98,7 @@ const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
  * Tocar numa planta, no mapa ou na lista, abre o cartão rápido embaixo (a folha desce para dar lugar a ele).
  */
 export default function HomeScreen() {
+  const styles = useStyles(makeStyles);
   const { user, isCoordinator } = useAuth();
   const insets = useSafeAreaInsets();
   const bottomInset = useBottomInset(); // sem o teclado: a folha não pula quando ele abre
@@ -96,10 +107,19 @@ export default function HomeScreen() {
   // Altura real da tela (medida): no Android com a tela de ponta a ponta, a da janela não conta a barra de navegação
   const [height, setHeight] = useState(window.height);
   const { colors } = useTheme();
+  // Coordenadores escolhem o que ver (todas as regiões, uma região ou um núcleo), como no painel web
+  const scope = useScope(user?.id);
   const { data, error, refreshing, reload } = useFocusQuery(async () => {
-    const [dashboard, plants] = await Promise.all([api.dashboard(), api.plants()]);
-    return { dashboard, plants };
-  });
+    const [dashboard, plants, areas, regions] = await Promise.all([
+      api.dashboard(scope),
+      api.plants('', scope),
+      api.areas(scope),
+      isCoordinator ? api.regions() : Promise.resolve(null),
+    ]);
+    return { dashboard, plants, areas, regions };
+  }, scopeKey(scope));
+  const [modeOpen, setModeOpen] = useState(false);
+  const [scopeOpen, setScopeOpen] = useState(false);
   const dash = data?.dashboard;
   const mapRef = useRef<MapHandle>(null);
   const navigation = useNavigation();
@@ -107,7 +127,7 @@ export default function HomeScreen() {
 
   // Busca por nome, filtro por status (um por vez; tocar de novo limpa) e planta aberta no cartão rápido
   const [q, setQ] = useState('');
-  const [filter, setFilter] = useState<FertilizationStatus | null>(null);
+  const [filter, setFilter] = useState<ListFilter | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Painéis abertos por cima do mapa, no lugar de outras telas (detalhes, formulários, Usuários, Ajustes...).
   // Ficam empilhados: só o de cima aparece, e voltar mostra o anterior (ex.: Usuários → um usuário).
@@ -146,21 +166,45 @@ export default function HomeScreen() {
     const all = data?.plants ?? [];
     return term ? all.filter((p) => fold(`${p.species} ${p.planterName}`).includes(term)) : all;
   }, [data?.plants, q]);
-  const plants = useMemo(() => found.filter((p) => !filter || p.fertilizationStatus === filter), [found, filter]);
+  const plants = useMemo(() => found.filter((p) => matches(filter, p.fertilizationStatus)), [found, filter]);
   const counts = useMemo(() => {
     const c: Record<FertilizationStatus, number> = { ADUBADA: 0, PROXIMA: 0, NAO_ADUBADA: 0 };
     for (const p of found) c[p.fertilizationStatus]++;
     return c;
   }, [found]);
   const points = useMemo(() => plantPoints(plants), [plants]);
-  // Região do usuário: o mapa mostra ela quando o núcleo ainda não tem plantas com local
-  const regionUfs = user?.nucleo.region?.ufs.join(',') ?? '';
-  const area = useMemo(() => regionCorners(regionUfs ? regionUfs.split(',') : []), [regionUfs]);
-  const toggleFilter = (s: FertilizationStatus | null) => {
+  // Sem plantas com local, o mapa mostra a área do núcleo e dos plantios; sem elas, a região em foco
+  const shapes = data?.areas;
+  const regions = data?.regions;
+  const ownUfs = user?.nucleo.region?.ufs;
+  // Estados da região em foco (tracejados no mapa): a do núcleo escolhido, a região escolhida ou todas com núcleos
+  const scopeUfs = useMemo(() => {
+    const own = ownUfs ?? [];
+    if (!scope || !regions) return own;
+    if (scope.kind === 'all') return [...new Set(regions.filter((r) => r.nucleos.length).flatMap((r) => r.ufs))];
+    if (scope.kind === 'region') return regions.find((r) => r.id === scope.id)?.ufs ?? own;
+    return regions.find((r) => r.nucleos.some((n) => n.id === scope.id))?.ufs ?? own;
+  }, [scope, regions, ownUfs]);
+  const regionUfs = scopeUfs.join(',');
+  const area = useMemo(() => {
+    const b = ringsBounds((shapes ?? []).map((s) => s.area));
+    return b
+      ? [
+          { latitude: b[1], longitude: b[0] },
+          { latitude: b[3], longitude: b[2] },
+        ]
+      : regionCorners(regionUfs ? regionUfs.split(',') : []);
+  }, [shapes, regionUfs]);
+  // Plantas que pedem adubamento (contador do atalho "A adubar")
+  const toFertilize = useMemo(() => (data?.plants ?? []).filter((p) => p.fertilizationStatus !== 'ADUBADA').length, [data?.plants]);
+  const toggleFilter = (s: ListFilter | null) => {
     setSelectedId(null);
     setFilter((f) => (s === null || f === s ? null : s));
   };
   const selected = selectedId ? (data?.plants.find((p) => p.id === selectedId) ?? null) : null;
+  // Deslizando o cartão rápido: percorre as plantas do mapa na ordem da lista (com a busca e o filtro)
+  const swipeList = useMemo(() => plants.filter((p) => p.latitude != null && p.longitude != null), [plants]);
+  const swipeAt = selected ? swipeList.findIndex((p) => p.id === selected.id) : -1;
 
   // Posições da folha (topo da folha, em px a partir do alto da tela)
   const tabTop = Math.max(bottomInset, 10) + 4 + 66; // espaço que a barra de abas ocupa na base
@@ -179,6 +223,11 @@ export default function HomeScreen() {
   const colH = useSharedValue(240);
   const heroH = useSharedValue(130);
   const statsH = useSharedValue(120);
+  const navP = useSharedValue(0); // 0 → parado; 1 → usuário navegando o mapa com o dedo
+  const NAV_REST_MS = 3000; // depois de soltar o mapa, o cartão de adubamento espera isto para voltar
+  const [navHidden, setNavHidden] = useState(false);
+  const navTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(navTimer.current), []);
   const cardBottom = tabTop + 10;
   const detP = useSharedValue(0); // 0 → normal; 1 → painel de detalhes aberto
   const panelTop = Math.round(height * 0.4); // onde começa o painel de detalhes (o mapa fica acima)
@@ -252,18 +301,40 @@ export default function HomeScreen() {
     opacity: interpolate(y.value, [MID, COLLAPSED], [1, 0], 'clamp') * (1 - selP.value),
   }));
   // Estatísticas de adubamento: aparecem sobre o mapa quando ele está estendido (folha embaixo)
+  // Navegando pelo mapa, o cartão desce um pouco e some; 3 s depois de soltar o mapa, volta
   const statsStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(y.value, [MID + 60, COLLAPSED], [0, 1], 'clamp') * (1 - selP.value),
-    transform: [{ translateY: y.value - statsH.value - 14 }],
+    opacity: interpolate(y.value, [MID + 60, COLLAPSED], [0, 1], 'clamp') * (1 - selP.value) * (1 - navP.value),
+    transform: [{ translateY: y.value - statsH.value - 14 + navP.value * 22 }, { scale: 1 - navP.value * 0.04 }],
   }));
   // Descendo até só os atalhos, o resto da folha some (a barra de abas é translúcida e deixaria ver o conteúdo)
   const bodyStyle = useAnimatedStyle(() => ({ opacity: interpolate(y.value, [MID, COLLAPSED - 20], [1, 0], 'clamp') }));
   const barBgStyle = useAnimatedStyle(() => ({ opacity: interpolate(y.value, [FULL + 90, FULL], [0, 1], 'clamp') }));
 
   const toggleSheet = () => setSnap((s) => (s === 'collapsed' ? 'mid' : 'collapsed'));
+  // Mexer no mapa com o resumo das espécies na tela: a folha desce e o mapa fica livre
+  const freeMap = () => {
+    if (snap === 'mid' && !selected && !panelOpen) setSnap('collapsed');
+  };
+  const onNavigate = (active: boolean) => {
+    navP.set(
+      active
+        ? withTiming(1, { duration: 160, easing: Easing.out(Easing.quad) })
+        : // Mexer de novo antes disso troca a animação: a espera recomeça na próxima vez que soltar
+          withDelay(NAV_REST_MS, withTiming(0, { duration: 320, easing: Easing.out(Easing.cubic) })),
+    );
+    if (active) freeMap();
+    // Escondido, o cartão não pega toques (o toque vai para o mapa); volta a pegar quando reaparece
+    clearTimeout(navTimer.current);
+    if (active) setNavHidden(true);
+    else navTimer.current = setTimeout(() => setNavHidden(false), NAV_REST_MS);
+  };
   // Abre a lista inteira (e, pela lupa do topo, já com o teclado na busca)
-  const openList = (focus = false) => {
+  const openList = (focus = false, only?: ListFilter) => {
     setSelectedId(null);
+    if (only) {
+      setQ('');
+      setFilter(only);
+    }
     setSnap('full');
     if (focus) searchRef.current?.focus();
   };
@@ -274,7 +345,7 @@ export default function HomeScreen() {
     else void select(p.id);
   };
 
-  // Planta tocada: abre o cartão e leva o ponto para o meio da área livre acima dele
+  // Planta tocada (ou que chegou deslizando o cartão): abre o cartão e leva o ponto para o meio da área livre acima dele
   const select = async (id: string | null) => {
     // Com os detalhes abertos, tocar noutra planta troca os detalhes; com outro painel, o toque não faz nada
     if (panel && !detailId) return;
@@ -288,7 +359,8 @@ export default function HomeScreen() {
   // `mode`: sozinho na pilha, por cima do painel atual (ex.: do Escanear) ou no lugar dele (outra planta)
   const openDetail = async (id: string, plant?: Plant, mode: 'root' | 'push' | 'replace' = 'root') => {
     Keyboard.dismiss();
-    const next: Panel = { kind: 'detail', id };
+    // Trocando de planta pelo mapa, o painel novo continua baixo: dá para seguir tocando nas plantas
+    const next: Panel = { kind: 'detail', id, peek: mode === 'replace' };
     setPanels((s) => (mode === 'push' ? [...s, next] : mode === 'replace' ? [...s.slice(0, -1), next] : [next]));
     const p = plant ?? data?.plants.find((x) => x.id === id);
     if (p && p.latitude != null) setSelectedId(id);
@@ -318,7 +390,13 @@ export default function HomeScreen() {
     setPanels([]);
     setSelectedId(null);
     setSnap('collapsed');
-    mapRef.current?.fit(points.length ? points : area, { top: insets.top + 90, right: 70, bottom: height - COLLAPSED + 40, left: 40 });
+    // Com a folha embaixo, o cartão de adubamento fica sobre o mapa: as plantas aparecem acima dele
+    mapRef.current?.fit(points.length ? points : area, {
+      top: insets.top + 90,
+      right: 70,
+      bottom: height - COLLAPSED + statsH.get() + 40,
+      left: 40,
+    });
   };
   const showWholeMapRef = useRef(showWholeMap);
   useEffect(() => {
@@ -343,6 +421,7 @@ export default function HomeScreen() {
             key={key}
             plantId={p.id}
             {...sheet}
+            expanded={!p.peek}
             onClose={popPanel}
             onChanged={() => void reload()}
             onEdit={() => pushPanel({ kind: 'edit', id: p.id })}
@@ -393,7 +472,9 @@ export default function HomeScreen() {
       case 'profile':
         return user ? <UserPanel key={key} userId={user.id} self {...sheet} onClose={popPanel} /> : null;
       case 'stats':
-        return <StatsPanel key={key} {...sheet} onClose={popPanel} onOpenPlant={(id) => void openDetail(id, undefined, 'push')} />;
+        return (
+          <StatsPanel key={key} {...sheet} scope={scope} onClose={popPanel} onOpenPlant={(id) => void openDetail(id, undefined, 'push')} />
+        );
       case 'settings':
         return (
           <SettingsPanel
@@ -415,22 +496,33 @@ export default function HomeScreen() {
 
   return (
     <View style={styles.root} onLayout={(e) => setHeight(Math.round(e.nativeEvent.layout.height))}>
-      {/* Mapa em tela cheia */}
+      {/* Mapa em tela cheia, dentro do alvo de desfoque: os botões e cartões de vidro por cima mostram o mapa desfocado */}
+      <BackgroundBlurTarget
+        interactive
+        background={
+          <>
       <PlantsExploreMap
         points={points}
         mapRef={mapRef}
         area={area}
+        shapes={shapes}
+        regionUfs={scopeUfs}
         showControls={false}
         selectedId={selectedId}
         onSelect={select}
         padding={{ top: insets.top + 90, right: 70, bottom: height - MID + 30, left: 40 }}
         onOpen={(id) => void openDetail(id)}
+        onMapPress={freeMap}
+        onNavigate={onNavigate}
       />
       <LinearGradient
         pointerEvents="none"
-        colors={['rgba(4,10,6,0.75)', 'rgba(4,10,6,0)']}
-        style={[styles.shade, { height: insets.top + 110 }]}
+        {...fadeOut(colors.veil, 0.75)}
+        style={[styles.shade, { height: insets.top + 150 }]}
       />
+          </>
+        }
+      >
 
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.dim, dimStyle]} />
 
@@ -439,7 +531,8 @@ export default function HomeScreen() {
         {/* Saudação numa cápsula escura: legível sobre qualquer parte do mapa */}
         <View style={styles.heroGreeting}>
           <Text style={styles.heroLabel} numberOfLines={1}>
-            Olá, <Text style={styles.heroName}>{user?.name?.split(' ')[0]}</Text> · Núcleo {user?.nucleo.name}
+            Olá, <Text style={styles.heroName}>{user?.name?.split(' ')[0]}</Text> ·{' '}
+            {dash ? (dash.scope === 'nucleo' ? `Núcleo ${dash.nucleo.name}` : dash.nucleo.name) : `Núcleo ${user?.nucleo.name ?? ''}`}
           </Text>
         </View>
         <View style={styles.heroRow}>
@@ -447,14 +540,14 @@ export default function HomeScreen() {
           <Text style={styles.heroUnit}>espécies</Text>
         </View>
         <View style={styles.heroPill}>
-          <Ionicons name="location" size={13} color={brand.accentBright} />
+          <AppIcon name="location" size={13} color={colors.accentInk} />
           <Text style={styles.heroPillText}>{dash?.totalPlants ?? 0} plantas ativas no mapa</Text>
         </View>
       </Animated.View>
 
       {/* Estatísticas de adubamento (só com o mapa estendido): tocar abre o painel de estatísticas do núcleo */}
       <Animated.View
-        pointerEvents={snap === 'collapsed' && !selected && !panelOpen ? 'box-none' : 'none'}
+        pointerEvents={snap === 'collapsed' && !selected && !panelOpen && !navHidden ? 'box-none' : 'none'}
         style={[styles.stats, statsStyle]}
         onLayout={(e) => statsH.set(e.nativeEvent.layout.height)}
       >
@@ -462,22 +555,40 @@ export default function HomeScreen() {
       </Animated.View>
 
       {/* Zoom e, abaixo dele, os filtros por status */}
-      <Animated.View style={[styles.controls, controlsStyle]} onLayout={(e) => colH.set(e.nativeEvent.layout.height)}>
+      <Animated.View
+        // Com um painel aberto os botões somem: não podem continuar pegando os toques no mapa
+        pointerEvents={panelOpen ? 'none' : 'box-none'}
+        style={[styles.controls, controlsStyle]}
+        onLayout={(e) => colH.set(e.nativeEvent.layout.height)}
+      >
+        {/* Modo do mapa: plano, 3D, relevo ou topográfico */}
         <View style={styles.pill}>
-          <GlassLayer radius={22} fill={CONTROL_GLASS} />
-          <Pressable onPress={() => zoom(1)} accessibilityRole="button" accessibilityLabel="Aproximar" style={styles.pillBtn} hitSlop={4}>
-            <Ionicons name="add" size={22} color="#fff" />
-          </Pressable>
-          <View style={styles.pillDivider} />
-          <Pressable onPress={() => zoom(-1)} accessibilityRole="button" accessibilityLabel="Afastar" style={styles.pillBtn} hitSlop={4}>
-            <Ionicons name="remove" size={22} color="#fff" />
+          <FrostGlass radius={22} />
+          <Pressable
+            onPress={() => setModeOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Modo do mapa"
+            style={styles.pillBtn}
+            hitSlop={4}
+          >
+            <AppIcon name="layers" size={20} color={colors.text} />
           </Pressable>
         </View>
         <View style={styles.pill}>
-          <GlassLayer radius={22} fill={CONTROL_GLASS} />
+          <FrostGlass radius={22} />
+          <Pressable onPress={() => zoom(1)} accessibilityRole="button" accessibilityLabel="Aproximar" style={styles.pillBtn} hitSlop={4}>
+            <AppIcon name="add" size={22} color={colors.text} />
+          </Pressable>
+          <View style={styles.pillDivider} />
+          <Pressable onPress={() => zoom(-1)} accessibilityRole="button" accessibilityLabel="Afastar" style={styles.pillBtn} hitSlop={4}>
+            <AppIcon name="remove" size={22} color={colors.text} />
+          </Pressable>
+        </View>
+        <View style={styles.pill}>
+          <FrostGlass radius={22} />
           {STATUSES.map((s, i) => {
             const m = statusMeta[s];
-            const active = filter === s;
+            const active = filter !== null && matches(filter, s);
             return (
               <View key={s}>
                 {i > 0 ? <View style={styles.pillDivider} /> : null}
@@ -490,7 +601,7 @@ export default function HomeScreen() {
                   hitSlop={4}
                 >
                   {/* Só o ícone: na cor do status; com outro filtro ativo, apagado */}
-                  <AppIcon name={m.icon} size={18} color={filter && !active ? 'rgba(255,255,255,0.35)' : m.color} />
+                  <AppIcon name={m.icon} size={18} color={filter && !active ? colors.ink(0.35) : m.color} />
                 </Pressable>
               </View>
             );
@@ -500,11 +611,10 @@ export default function HomeScreen() {
 
       {/* Folha arrastável */}
       <Animated.View style={[styles.sheet, { height: height - FULL }, sheetStyle]}>
-        <LinearGradient
-          colors={[SHEET_TOP, SHEET_TOP, '#070F0A', SHEET_BG]}
-          locations={[0, 0.12, 0.4, 1]}
-          style={[StyleSheet.absoluteFill, styles.sheetBg]}
-        />
+        {/* Vidro fosco: o mapa aparece desfocado através da folha (os cantos de baixo ficam fora da tela) */}
+        <View pointerEvents="none" style={styles.sheetGlass}>
+          <FrostGlass radius={SHEET_RADIUS} />
+        </View>
         <GestureDetector gesture={pan}>
           <View style={styles.handleArea} onLayout={(e) => setPeek(Math.round(e.nativeEvent.layout.height))}>
             <Pressable
@@ -517,9 +627,21 @@ export default function HomeScreen() {
               <View style={styles.grabber} />
             </Pressable>
             <View style={styles.tiles}>
-              <HomeTile icon="add" color={brand.accentBright} label="Adicionar" onPress={() => showPanel({ kind: 'add' })} />
+              {/* Adicionar já está no + da navbar: no lugar, o atalho para o que precisa de adubamento */}
+              <HomeTile
+                icon="time"
+                color={brand.warning}
+                label="A adubar"
+                badge={toFertilize}
+                onPress={() => openList(false, 'A_ADUBAR')}
+              />
               <HomeTile icon="list" color={brand.sage} label="Plantas" onPress={() => openList()} />
-              <HomeTile icon={QR_ICON} color={brand.warning} label="Escanear" onPress={() => showPanel({ kind: 'scan' })} />
+              {/* Escanear já está na navbar; coordenadores ganham atalho para Regiões no lugar */}
+              {isCoordinator ? (
+                <HomeTile icon="map" color={colors.accentInk} label="Regiões" onPress={() => showPanel({ kind: 'regions' })} />
+              ) : (
+                <HomeTile icon={QR_ICON} color={colors.accentInk} label="Escanear" onPress={() => showPanel({ kind: 'scan' })} />
+              )}
               {isCoordinator ? (
                 <HomeTile icon="person-add" color={brand.greenLight} label="Novo usuário" onPress={() => showPanel({ kind: 'newUser' })} />
               ) : (
@@ -532,7 +654,7 @@ export default function HomeScreen() {
           {/* Busca por nome e filtros por status (fixos no alto; a lista rola embaixo) */}
           <View style={styles.searchWrap}>
             <View style={styles.search}>
-              <Ionicons name="search" size={18} color={colors.textMuted} />
+              <AppIcon name="search" size={18} color={colors.textMuted} />
               <TextInput
                 ref={searchRef}
                 value={q}
@@ -552,7 +674,7 @@ export default function HomeScreen() {
               />
               {q ? (
                 <Pressable onPress={() => setQ('')} hitSlop={10} accessibilityRole="button" accessibilityLabel="Limpar busca">
-                  <Ionicons name="close-circle" size={18} color={colors.textMuted} />
+                  <AppIcon name="close-circle" size={18} color={colors.textMuted} />
                 </Pressable>
               ) : null}
             </View>
@@ -563,6 +685,13 @@ export default function HomeScreen() {
               keyboardShouldPersistTaps="handled"
             >
               <FilterPill label="Todas" count={found.length} active={!filter} onPress={() => toggleFilter(null)} />
+              <FilterPill
+                label={FILTER_LABEL.A_ADUBAR}
+                count={counts.PROXIMA + counts.NAO_ADUBADA}
+                color={brand.warning}
+                active={filter === 'A_ADUBAR'}
+                onPress={() => toggleFilter('A_ADUBAR')}
+              />
               {STATUSES.map((s) => (
                 <FilterPill
                   key={s}
@@ -576,12 +705,13 @@ export default function HomeScreen() {
             </ScrollView>
           </View>
 
-          {/* Lista de plantas (as mesmas que aparecem no mapa) */}
-          <ScrollView
+          {/* Lista de plantas (as mesmas que aparecem no mapa); puxar para baixo atualiza, com o logo girando */}
+          <LogoRefreshScrollView
+            refreshing={refreshing}
+            onRefresh={reload}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
-            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} tintColor={brand.accent} colors={[brand.accent]} />}
             contentContainerStyle={[
               styles.sheetContent,
               { paddingBottom: (snap === 'full' ? 0 : snapY[snap] - FULL) + TAB_BAR_SPACE + keyboard },
@@ -606,11 +736,11 @@ export default function HomeScreen() {
               <EmptyState
                 icon="leaf-outline"
                 title={error ? 'Erro ao carregar' : q || filter ? 'Nenhuma planta encontrada' : 'Nenhuma planta ainda'}
-                message={error ?? (q || filter ? 'Tente outro nome ou outro filtro.' : 'Cadastre a primeira planta pelo botão Adicionar.')}
+                message={error ?? (q || filter ? 'Tente outro nome ou outro filtro.' : 'Cadastre a primeira planta pelo botão + da barra.')}
               />
             )}
             {error && plants.length ? <Text style={[t.caption, styles.error]}>{error}</Text> : null}
-          </ScrollView>
+          </LogoRefreshScrollView>
         </Animated.View>
       </Animated.View>
 
@@ -619,17 +749,42 @@ export default function HomeScreen() {
         <View pointerEvents="box-none" style={[styles.topBar, { paddingTop: insets.top + spacing.sm }]}>
           <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, barBgStyle]}>
             <LinearGradient
-              colors={['rgba(5,10,7,1)', 'rgba(5,10,7,0.95)', 'rgba(5,10,7,0)']}
-              locations={[0, 0.75, 1]}
+              {...fadeOut(colors.veil, 1, 0.45)}
               style={StyleSheet.absoluteFill}
             />
           </Animated.View>
           <RoundButton label="Mostrar o mapa todo" onPress={() => setSnap('collapsed')}>
             <Image source={logo} style={styles.logo} />
           </RoundButton>
-          <Animated.Text style={[styles.barTitle, barBgStyle]} numberOfLines={1}>
-            Meu Plantio
-          </Animated.Text>
+          {isCoordinator ? (
+            // Coordenadores: o que a tela mostra, como o seletor do painel web (tocar troca de região ou de núcleo)
+            <View style={styles.barCenter}>
+              <PressableScale
+                onPress={() => setScopeOpen(true)}
+                scaleTo={0.95}
+                accessibilityRole="button"
+                accessibilityLabel={`Mostrando ${dash?.nucleo.name ?? user?.nucleo.name ?? ''}. Trocar de região ou núcleo`}
+              >
+                <View style={styles.scopePill}>
+                  <FrostGlass radius={23} />
+                  <AppIcon name={dash?.scope === 'all' ? 'earth' : dash?.scope === 'region' ? 'map' : NUCLEO_ICON} size={18} color={colors.accentInk} />
+                  <View style={styles.scopeText}>
+                    <Text style={styles.scopeCaption}>
+                      {dash?.scope === 'all' ? 'Regiões' : dash?.scope === 'region' ? 'Região' : 'Núcleo'}
+                    </Text>
+                    <Text style={styles.scopeName} numberOfLines={1}>
+                      {dash?.nucleo.name ?? user?.nucleo.name ?? ''}
+                    </Text>
+                  </View>
+                  <AppIcon name="chevron-down" size={16} color={colors.ink(0.7)} />
+                </View>
+              </PressableScale>
+            </View>
+          ) : (
+            <Animated.Text style={[styles.barTitle, barBgStyle]} numberOfLines={1}>
+              Meu Plantio
+            </Animated.Text>
+          )}
           <View style={styles.barRight}>
             <RoundButton icon="search" label="Buscar plantas" onPress={() => openList(true)} />
             <PressableScale
@@ -646,24 +801,34 @@ export default function HomeScreen() {
 
       {/* Cartão rápido da planta tocada */}
       {selected && !panelOpen ? (
+        // Sem `key` por planta: deslizando, a vizinha vira a atual no mesmo cartão (sem subir de novo)
         <PlantQuickCard
-          key={selected.id}
           plant={selected}
+          list={swipeList}
           bottom={cardBottom}
           onHeight={(h) => cardH.set(h)}
           onClose={() => setSelectedId(null)}
           onOpen={() => void openDetail(selected.id)}
+          onSwipe={(dir) => {
+            const to = swipeList[swipeAt + dir];
+            if (to) void select(to.id);
+          }}
         />
       ) : null}
 
       {/* Painel de cima da pilha (sobe de baixo, na própria tela principal) */}
       {panel ? renderPanel(panel) : null}
+
+      <MapModeSheet visible={modeOpen} onClose={() => setModeOpen(false)} />
+      {isCoordinator ? <ScopeSheet visible={scopeOpen} onClose={() => setScopeOpen(false)} /> : null}
+      </BackgroundBlurTarget>
     </View>
   );
 }
 
 /** Número que "conta" até o valor ao carregar. */
 function CountUp({ value }: { value: number }) {
+  const styles = useStyles(makeStyles);
   const progress = useSharedValue(0);
   useEffect(() => {
     progress.value = 0;
@@ -675,23 +840,25 @@ function CountUp({ value }: { value: number }) {
 
 /** Cartão com a barra segmentada e as porcentagens de cada status de adubamento. Tocar nele abre as estatísticas do núcleo. */
 function StatusCard({ dash, onPress }: { dash?: Dashboard; onPress: () => void }) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   const stats = [
-    { label: 'Adubadas', value: dash?.fertilized.percent ?? 0, color: brand.greenLight },
-    { label: 'Próximas', value: dash?.near.percent ?? 0, color: brand.warning },
-    { label: 'Não adubadas', value: dash?.notFertilized.percent ?? 0, color: brand.danger },
+    { label: 'Adubadas', value: dash?.fertilized.percent ?? 0, color: colors.vivid(brand.greenLight) },
+    { label: 'Próximas', value: dash?.near.percent ?? 0, color: colors.vivid(brand.warning) },
+    { label: 'Não adubadas', value: dash?.notFertilized.percent ?? 0, color: colors.vivid(brand.danger) },
   ];
   return (
     <PressableScale onPress={onPress} scaleTo={0.97} accessibilityRole="button" accessibilityLabel="Ver estatísticas do núcleo">
       <View style={styles.statusCard}>
-        <GlassLayer radius={24} fill={CONTROL_GLASS} />
+        <FrostGlass radius={24} />
         {/* Cabeçalho como as seções do perfil: ícone em círculo, título, o total e a seta (abre as estatísticas) */}
         <View style={styles.statusHead}>
           <View style={styles.statusIcon}>
-            <Ionicons name="leaf" size={15} color={brand.accentBright} />
+            <AppIcon name="leaf" size={15} color={colors.accentInk} />
           </View>
           <Text style={styles.statusTitle}>Adubamento</Text>
           <Text style={styles.statusTotal}>{dash?.totalPlants ?? 0} plantas</Text>
-          <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.55)" />
+          <AppIcon name="chevron-forward" size={16} color={colors.ink(0.55)} />
         </View>
         <View style={styles.bar}>
           {stats.map((st, i) => (
@@ -718,6 +885,7 @@ function StatusCard({ dash, onPress }: { dash?: Dashboard; onPress: () => void }
 
 /** Pedaço da barra segmentada que cresce até a porcentagem. */
 function Segment({ percent, color, delay }: { percent: number; color: string; delay: number }) {
+  const styles = useStyles(makeStyles);
   const grow = useSharedValue(0);
   useEffect(() => {
     grow.set(0);
@@ -729,12 +897,32 @@ function Segment({ percent, color, delay }: { percent: number; color: string; de
 }
 
 /** Atalho da folha no estilo do perfil: bloco escuro com o ícone colorido num círculo e o nome embaixo. */
-function HomeTile({ icon, color, label, onPress }: { icon: AppIconName; color: string; label: string; onPress: () => void }) {
+function HomeTile({
+  icon,
+  color,
+  label,
+  badge,
+  onPress,
+}: {
+  icon: AppIconName;
+  color: string;
+  label: string;
+  /** Número no canto do ícone (some quando é 0) */
+  badge?: number;
+  onPress: () => void;
+}) {
+  const styles = useStyles(makeStyles);
+  const a11y = badge ? `${label}: ${badge} ${badge === 1 ? 'planta' : 'plantas'}` : label;
   return (
-    <PressableScale onPress={onPress} style={styles.flex} scaleTo={0.94} accessibilityRole="button" accessibilityLabel={label}>
+    <PressableScale onPress={onPress} style={styles.flex} scaleTo={0.94} accessibilityRole="button" accessibilityLabel={a11y}>
       <View style={styles.homeTile}>
         <View style={[styles.tileIcon, { backgroundColor: `${color}22` }]}>
           <AppIcon name={icon} size={20} color={color} />
+          {badge ? (
+            <View style={[styles.tileBadge, { backgroundColor: color }]}>
+              <Text style={styles.tileBadgeText}>{badge > 99 ? '99+' : badge}</Text>
+            </View>
+          ) : null}
         </View>
         <Text style={styles.tileLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
           {label}
@@ -758,9 +946,11 @@ function FilterPill({
   active: boolean;
   onPress: () => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   return (
     <PressableScale onPress={onPress} scaleTo={0.94} accessibilityRole="button" accessibilityState={{ selected: active }}>
-      <View style={[styles.filter, active && { backgroundColor: 'rgba(255,255,255,0.14)', borderColor: color ?? 'rgba(255,255,255,0.5)' }]}>
+      <View style={[styles.filter, active && { backgroundColor: colors.ink(0.14), borderColor: color ?? colors.ink(0.5) }]}>
         {color ? <View style={[styles.filterDot, { backgroundColor: color }]} /> : null}
         <Text style={[styles.filterText, active && styles.filterTextActive]}>{label}</Text>
         <Text style={styles.filterCount}>{count}</Text>
@@ -771,6 +961,8 @@ function FilterPill({
 
 /** Planta da lista num bloco escuro: foto ou folha, espécie, quem plantou, status e data (ou a etiqueta "sem local"). */
 function PlantRow({ plant, onPress }: { plant: Plant; onPress: () => void }) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   const noPlace = plant.latitude == null || plant.longitude == null;
   return (
     <PressableScale
@@ -784,7 +976,7 @@ function PlantRow({ plant, onPress }: { plant: Plant; onPress: () => void }) {
           <Image source={{ uri: plant.photoUrl }} style={styles.thumb} />
         ) : (
           <View style={[styles.thumb, styles.thumbEmpty]}>
-            <AppIcon name="leaf" size={20} color={brand.accentBright} />
+            <AppIcon name="leaf" size={20} color={colors.accentInk} />
           </View>
         )}
         <View style={styles.flex}>
@@ -799,7 +991,7 @@ function PlantRow({ plant, onPress }: { plant: Plant; onPress: () => void }) {
           <StatusBadge status={plant.fertilizationStatus} compact />
           {noPlace ? (
             <View style={styles.noPlace}>
-              <Ionicons name="location-outline" size={10} color="rgba(255,255,255,0.55)" />
+              <AppIcon name="location-outline" size={10} color={colors.ink(0.55)} />
               <Text style={styles.noPlaceText}>sem local</Text>
             </View>
           ) : (
@@ -811,7 +1003,7 @@ function PlantRow({ plant, onPress }: { plant: Plant; onPress: () => void }) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   stats: { position: 'absolute', top: 0, left: spacing.md, right: spacing.md + 44 + spacing.sm },
   statusCard: {
     padding: spacing.md,
@@ -819,7 +1011,7 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     overflow: 'hidden',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.16)',
+    borderColor: colors.ink(0.16),
   },
   statusHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   statusIcon: {
@@ -830,9 +1022,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'rgba(35,167,99,0.18)',
   },
-  statusTitle: { flex: 1, fontFamily: fonts.semibold, fontSize: 15, color: '#fff' },
-  statusTotal: { fontFamily: fonts.medium, fontSize: 12, color: 'rgba(255,255,255,0.6)' },
-  bar: { flexDirection: 'row', height: 8, borderRadius: 4, overflow: 'hidden', gap: 3, backgroundColor: 'rgba(255,255,255,0.08)' },
+  statusTitle: { flex: 1, fontFamily: fonts.semibold, fontSize: 15, color: colors.text },
+  statusTotal: { fontFamily: fonts.medium, fontSize: 12, color: colors.ink(0.6) },
+  bar: { flexDirection: 'row', height: 8, borderRadius: 4, overflow: 'hidden', gap: 3, backgroundColor: colors.ink(0.08) },
   segment: { height: '100%', borderRadius: 4, flexBasis: 0 },
   statsRow: { flexDirection: 'row', gap: spacing.sm },
   // Cada status num bloco, como os cartões de "Últimas 8 semanas" do perfil
@@ -842,22 +1034,22 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     paddingHorizontal: 8,
     borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: colors.pane,
     borderWidth: StyleSheet.hairlineWidth,
   },
   statLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   dot: { width: 7, height: 7, borderRadius: 4 },
-  statLabel: { flexShrink: 1, fontFamily: fonts.regular, fontSize: 11, color: 'rgba(255,255,255,0.65)' },
-  statValue: { fontFamily: fonts.semibold, fontSize: 17, lineHeight: 23, color: '#fff' },
-  root: { flex: 1, backgroundColor: SHEET_BG },
-  dim: { backgroundColor: 'rgba(3,8,5,0.65)' },
+  statLabel: { flexShrink: 1, fontFamily: fonts.regular, fontSize: 11, color: colors.ink(0.65) },
+  statValue: { fontFamily: fonts.semibold, fontSize: 17, lineHeight: 23, color: colors.text },
+  root: { flex: 1, backgroundColor: colors.sheet[3] },
+  dim: { backgroundColor: colors.veil(0.3) },
   shade: { position: 'absolute', top: 0, left: 0, right: 0 },
   logo: { width: 30, height: 30, resizeMode: 'contain' },
   hero: { position: 'absolute', top: 0, left: 72, right: 72, alignItems: 'center', gap: 2 },
   controls: { position: 'absolute', top: 0, right: spacing.md, gap: spacing.sm },
   pill: { width: 44, borderRadius: 22, overflow: 'hidden', alignItems: 'center' },
   pillBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  pillDivider: { alignSelf: 'center', width: 22, height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(255,255,255,0.3)' },
+  pillDivider: { alignSelf: 'center', width: 22, height: StyleSheet.hairlineWidth, backgroundColor: colors.ink(0.3) },
   sheet: {
     position: 'absolute',
     top: 0,
@@ -866,16 +1058,15 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: SHEET_RADIUS,
     borderTopRightRadius: SHEET_RADIUS,
     overflow: 'hidden',
-    backgroundColor: SHEET_BG,
   },
-  sheetBg: { borderTopLeftRadius: SHEET_RADIUS, borderTopRightRadius: SHEET_RADIUS },
+  sheetGlass: { position: 'absolute', top: 0, left: 0, right: 0, bottom: -SHEET_RADIUS },
   handleArea: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md },
   grabberHit: { alignSelf: 'stretch', alignItems: 'center', paddingTop: spacing.sm, paddingBottom: spacing.md },
-  grabber: { width: 44, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.28)' },
+  grabber: { width: 44, height: 5, borderRadius: 3, backgroundColor: colors.ink(0.28) },
   body: { flex: 1 },
   searchWrap: { paddingHorizontal: spacing.lg, gap: spacing.sm, paddingBottom: spacing.sm },
   search: {
-    ...TILE,
+    ...tile(colors),
     height: 50,
     borderRadius: 25,
     flexDirection: 'row',
@@ -887,11 +1078,25 @@ const styles = StyleSheet.create({
   chips: { gap: spacing.sm },
   sheetContent: { paddingHorizontal: spacing.lg, gap: spacing.sm },
   flex: { flex: 1 },
-  homeTile: { ...TILE, alignItems: 'center', gap: 6, paddingVertical: spacing.md, paddingHorizontal: 4 },
+  homeTile: { ...tile(colors), alignItems: 'center', gap: 6, paddingVertical: spacing.md, paddingHorizontal: 4 },
   tileIcon: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
-  tileLabel: { color: 'rgba(255,255,255,0.85)', fontFamily: fonts.medium, fontSize: 12 },
+  tileLabel: { color: colors.ink(0.85), fontFamily: fonts.medium, fontSize: 12 },
+  tileBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -10,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: colors.base,
+  },
+  tileBadgeText: { color: '#1a1200', fontFamily: fonts.semibold, fontSize: 11, lineHeight: 14 },
   filter: {
-    ...TILE,
+    ...tile(colors),
     height: 38,
     borderRadius: 19,
     flexDirection: 'row',
@@ -900,16 +1105,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
   },
   filterDot: { width: 8, height: 8, borderRadius: 4 },
-  filterText: { color: 'rgba(255,255,255,0.75)', fontFamily: fonts.medium, fontSize: 13 },
-  filterTextActive: { color: '#fff', fontFamily: fonts.semibold },
-  filterCount: { color: 'rgba(255,255,255,0.5)', fontFamily: fonts.medium, fontSize: 12 },
+  filterText: { color: colors.ink(0.75), fontFamily: fonts.medium, fontSize: 13 },
+  filterTextActive: { color: colors.text, fontFamily: fonts.semibold },
+  filterCount: { color: colors.ink(0.5), fontFamily: fonts.medium, fontSize: 12 },
   listHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: spacing.xs },
-  listCount: { color: 'rgba(255,255,255,0.5)', fontFamily: fonts.medium, fontSize: 12 },
-  row: { ...TILE, flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md },
+  listCount: { color: colors.ink(0.5), fontFamily: fonts.medium, fontSize: 12 },
+  row: { ...tile(colors), flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md },
   thumbEmpty: { alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(75,227,143,0.13)' },
-  rowTitle: { color: '#fff', fontFamily: fonts.semibold, fontSize: 15, lineHeight: 21 },
-  rowSub: { color: 'rgba(255,255,255,0.55)', fontFamily: fonts.regular, fontSize: 12, lineHeight: 17 },
-  rowDate: { color: 'rgba(255,255,255,0.5)', fontFamily: fonts.regular, fontSize: 11 },
+  rowTitle: { color: colors.text, fontFamily: fonts.semibold, fontSize: 15, lineHeight: 21 },
+  rowSub: { color: colors.ink(0.55), fontFamily: fonts.regular, fontSize: 12, lineHeight: 17 },
+  rowDate: { color: colors.ink(0.5), fontFamily: fonts.regular, fontSize: 11 },
   topBar: {
     position: 'absolute',
     top: 0,
@@ -920,19 +1125,36 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.lg,
   },
-  barTitle: { flex: 1, textAlign: 'center', color: '#fff', fontFamily: fonts.semibold, fontSize: 17 },
+  barTitle: { flex: 1, textAlign: 'center', color: colors.text, fontFamily: fonts.semibold, fontSize: 17 },
+  barCenter: { flex: 1, alignItems: 'center', paddingHorizontal: spacing.sm },
+  scopePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 46,
+    maxWidth: '100%',
+    paddingLeft: 14,
+    paddingRight: 12,
+    borderRadius: 23,
+    overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.ink(0.16),
+  },
+  scopeText: { flexShrink: 1 },
+  scopeCaption: { color: colors.ink(0.55), fontFamily: fonts.medium, fontSize: 10, lineHeight: 13 },
+  scopeName: { color: colors.text, fontFamily: fonts.semibold, fontSize: 13, lineHeight: 17 },
   barRight: { flexDirection: 'row', gap: spacing.sm },
   heroGreeting: {
     maxWidth: '100%',
     paddingHorizontal: 14,
     paddingVertical: 6,
     borderRadius: 16,
-    backgroundColor: 'rgba(5,12,8,0.82)',
+    backgroundColor: colors.veil(0.82),
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
+    borderColor: colors.ink(0.12),
   },
-  heroLabel: { fontFamily: fonts.medium, fontSize: 13, color: 'rgba(255,255,255,0.85)' },
-  heroName: { fontFamily: fonts.semibold, color: '#fff' },
+  heroLabel: { fontFamily: fonts.medium, fontSize: 13, color: colors.ink(0.85) },
+  heroName: { fontFamily: fonts.semibold, color: colors.text },
   heroPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -941,15 +1163,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 14,
-    backgroundColor: 'rgba(5,12,8,0.7)',
+    backgroundColor: colors.veil(0.7),
     borderWidth: 1,
     borderColor: 'rgba(120,230,160,0.25)',
   },
-  heroPillText: { color: '#fff', fontFamily: fonts.medium, fontSize: 12 },
+  heroPillText: { color: colors.text, fontFamily: fonts.medium, fontSize: 12 },
   heroRow: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm },
   // Sombra escura em volta do número: destaca do mapa sem precisar de fundo
-  heroValue: { fontFamily: fonts.semibold, fontSize: 56, lineHeight: 66, color: '#fff', letterSpacing: -1, ...HERO_SHADOW },
-  heroUnit: { fontFamily: fonts.semibold, fontSize: 18, color: '#fff', ...HERO_SHADOW },
+  heroValue: { fontFamily: fonts.semibold, fontSize: 56, lineHeight: 66, color: colors.text, letterSpacing: -1, ...heroShadow(colors) },
+  heroUnit: { fontFamily: fonts.semibold, fontSize: 18, color: colors.text, ...heroShadow(colors) },
   tiles: { flexDirection: 'row', gap: spacing.sm },
   thumb: { width: 44, height: 44, borderRadius: 22 },
   trailing: { alignItems: 'flex-end', gap: 4 },
@@ -961,8 +1183,8 @@ const styles = StyleSheet.create({
     paddingVertical: 1,
     borderRadius: 8,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.25)',
+    borderColor: colors.ink(0.25),
   },
-  noPlaceText: { fontFamily: fonts.medium, fontSize: 10, color: 'rgba(255,255,255,0.55)' },
-  error: { color: brand.danger, marginTop: spacing.sm },
+  noPlaceText: { fontFamily: fonts.medium, fontSize: 10, color: colors.ink(0.55) },
+  error: { color: colors.vivid(brand.danger), marginTop: spacing.sm },
 });
