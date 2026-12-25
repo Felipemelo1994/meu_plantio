@@ -262,6 +262,18 @@ O controle de acesso é feito nos layouts dos grupos: `(app)/_layout.tsx` e `(au
 
 O layout raiz mantém a splash screen até as fontes carregarem e a sessão salva ser verificada.
 
+**Abertura animada** ([components/splash/AppSplash.tsx](mobile/src/components/splash/AppSplash.tsx)): roda ao abrir o app e logo depois do login.
+
+- A splash nativa é só o fundo preto (`assets/splash-blank.png`), e a abertura, também preta, entra no lugar dela.
+- A animação espera o app terminar de montar por baixo e então segue estes passos:
+  1. Um pincel percorre a faixa verde da espiral, do miolo para fora, e revela o próprio logo por onde passa, enquanto a câmera se aproxima devagar. É uma máscara sobre `logo-body.png`, então o desenho termina no logo inteiro, sem troca de imagem.
+  2. Cada uma das cinco folhas brota quando a última volta do pincel passa por ela.
+  3. O logo gira de leve e a câmera mergulha no centro da espiral, com desfoque.
+  4. A tela do app aparece por baixo, crescendo de 94% para 100% e perdendo o desfoque.
+- O caminho do pincel (a linha do meio da faixa verde, em trechos com a largura de cada parte) e as folhas recortadas estão em [splash/logoArt.ts](mobile/src/components/splash/logoArt.ts) e `assets/images/splash/`.
+- Com "reduzir movimento", o logo pronto só aparece e some.
+- O site tem a mesma abertura ([web/src/components/splash/AppSplash.tsx](web/src/components/splash/AppSplash.tsx)), com a mesma linha do tempo. Ela roda ao carregar a página, depois que a sessão é verificada.
+
 ### 4.2 Dados locais — [lib/api.ts](mobile/src/lib/api.ts) e [lib/local](mobile/src/lib/local)
 
 - O objeto **`api`** tem as mesmas funções e os mesmos tipos de quando o app falava com a API, então as telas não mudaram. Por trás, ele chama [local/service.ts](mobile/src/lib/local/service.ts), que repete as regras do back-end: permissões por cargo, validações, status de adubamento, dashboard e estatísticas.

@@ -14,8 +14,21 @@
         if (localStorage.getItem('meuplantio.web.theme') === 'light') document.documentElement.dataset.theme = 'light';
       } catch (_) {}
     </script>
+    <style>
+      /* Capa da abertura até o JS carregar, na cor de fundo do tema (a mesma de --bg); a abertura animada a tira */
+      #boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 10000;
+        background: #050807;
+      }
+      html[data-theme='light'] #boot-splash {
+        background: #f2f4f1;
+      }
+    </style>
   </head>
   <body>
+    <div id="boot-splash" aria-hidden="true"></div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -1,7 +1,7 @@
 import { Redirect } from 'expo-router';
 import { Stack } from 'expo-router/js-stack';
 import { AmbientBackground } from '@/components/glass';
-import { useSplashHold } from '@/components/LoginSplash';
+import { useSplashHold } from '@/components/splash/AppSplash';
 import { useAuth } from '@/lib/auth';
 import { authStackOptions } from '@/lib/transitions';
 import { ForceScheme } from '@/theme/ThemeProvider';

@@ -5476,3 +5476,28 @@ input {
   font-style: normal;
   color: var(--status-warning, #f5b83d);
 }
+
+/* ---------- Abertura animada (components/splash/AppSplash.tsx) ---------- */
+
+.app-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--bg);
+  cursor: progress;
+}
+
+.app-splash-stage {
+  position: relative;
+}
+
+.app-splash-layer {
+  position: absolute;
+  display: block;
+  overflow: visible;
+  user-select: none;
+  pointer-events: none;
+}

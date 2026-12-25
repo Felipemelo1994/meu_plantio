@@ -3,6 +3,7 @@ import { Navigate, createBrowserRouter, useLocation, useParams } from 'react-rou
 import { RouterProvider } from 'react-router/dom';
 import { Layout } from './components/Layout';
 import { PanelColumn } from './components/Panel';
+import { AppSplash } from './components/splash/AppSplash';
 import { LoadingState } from './components/ui';
 import { AuthProvider, useAuth } from './lib/auth';
 import { ThemeProvider } from './lib/theme';
@@ -99,6 +100,8 @@ export function App() {
     <ThemeProvider>
       <AuthProvider>
         <RouterProvider router={router} />
+        {/* Abertura animada ao entrar no site: desenha o logo e revela a página */}
+        <AppSplash />
       </AuthProvider>
     </ThemeProvider>
   );
