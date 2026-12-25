@@ -1,3 +1,7 @@
+import type { MapArea, Ring } from './geo';
+
+export type { MapArea, Ring };
+
 /**
  * Cliente da API do MeuPlantio para o dashboard web.
  * Por padrão chama `/api` (proxy do Vite em dev e do nginx no Docker); VITE_API_URL sobrescreve.
@@ -28,7 +32,24 @@ export interface Nucleo {
 
 /** Região com os núcleos, como em "Regiões e núcleos". */
 export interface RegionWithNucleos extends Region {
-  nucleos: { id: string; name: string; fertilizationPeriodMonths: number; users: number; activePlants: number }[];
+  nucleos: {
+    id: string;
+    name: string;
+    fertilizationPeriodMonths: number;
+    users: number;
+    activePlants: number;
+    /** Área do núcleo no mapa (núcleos antigos podem não ter). */
+    area: Ring | null;
+    plantios: Plantio[];
+  }[];
+}
+
+/** Área de plantio do núcleo (pode ficar fora da área do núcleo). */
+export interface Plantio {
+  id: string;
+  name: string;
+  area: Ring;
+  activePlants: number;
 }
 
 export interface User {
@@ -96,6 +117,8 @@ export interface Overview {
   regions: (Region & { nucleoIds: string[] })[];
   /** Região filtrada (`?region=`), ou null com todas. */
   region: Region | null;
+  /** Áreas dos núcleos e plantios mostrados. */
+  areas: MapArea[];
 }
 
 export interface PlantRow {
@@ -103,6 +126,8 @@ export interface PlantRow {
   species: string;
   planterName: string;
   monitor: { id: string; name: string } | null;
+  /** Plantio em que a planta está (pelo local). */
+  plantio: { id: string; name: string } | null;
   plantedAt: string;
   photoUrl: string | null;
   latitude: number | null;
@@ -118,6 +143,8 @@ export interface PlantRow {
 
 export interface NucleoStats {
   nucleo: Nucleo & { fertilizationPeriodMonths: number; region: Region };
+  /** Área do núcleo e dos plantios dele. */
+  areas: MapArea[];
   generatedAt: string;
   period: Period;
   totals: {
@@ -260,4 +287,7 @@ export interface NucleoInput {
   name: string;
   regionId: string;
   fertilizationPeriodMonths?: number;
+  area?: Ring;
+  /** Lista completa dos plantios (sem id = novo; os que ficarem de fora são removidos). */
+  plantios?: { id?: string; name: string; area: Ring }[];
 }

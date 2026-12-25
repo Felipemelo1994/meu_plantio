@@ -28,6 +28,19 @@ const TERRAIN_EXAGGERATION = 2.5;
 /** Fonte GeoJSON das curvas de nível do modo topográfico (preenchida por lib/contours). */
 export const CONTOUR_SOURCE = 'contours';
 
+/**
+ * Contorno tracejado dos estados da região em foco (preenchido por components/PlantMap), o mesmo
+ * tracejado andando das áreas do gráfico de plantio. O MapLibre não anima o deslocamento do tracejado e
+ * trocar o `line-dasharray` refaz a geometria; então há uma camada por fase, cada uma com o tracejado
+ * um pouco adiante, e o mapa acende uma de cada vez (trocar a opacidade só redesenha).
+ */
+export const REGION_SOURCE = 'region-outline';
+export const REGION_PHASES = 8;
+export const REGION_OPACITY = 0.9;
+export const regionLayerId = (phase: number) => `region-outline-${phase}`;
+/** [traço, vão] em larguras da linha, como o 4 4 do gráfico. */
+const REGION_DASH: [number, number] = [2, 2];
+
 /** Cores do modo topográfico: a foto de satélite puxada para o verde-água, com curvas claras por cima. */
 export interface TopoPalette {
   background: string;
@@ -47,6 +60,7 @@ export interface TopoPalette {
   label: string;
   labelHalo: string;
   waterLabel: string;
+  region: string;
   sky: { sky: string; horizon: string; fog: string };
 }
 
@@ -82,6 +96,8 @@ export interface MapPalette {
   labelHalo: string;
   roadLabel: string;
   waterLabel: string;
+  /** Contorno tracejado da região em foco. */
+  region: string;
   tree: { canopy: string; light: string; outline: string; trunk: string };
   /** Faixas de altitude (metros → cor), desenhadas em degraus como num mapa ilustrado. */
   relief: [number, string][];
@@ -122,6 +138,7 @@ const DARK: MapPalette = {
   labelHalo: '#0c1210',
   roadLabel: '#a9b9b3',
   waterLabel: '#86cad8',
+  region: '#3dcb7f',
   tree: { canopy: '#2f7146', light: '#4a9a63', outline: '#0e2416', trunk: '#3d2d22' },
   relief: [
     [0, '#1b3a2a'],
@@ -155,6 +172,7 @@ const DARK: MapPalette = {
     label: '#f1fffa',
     labelHalo: 'rgba(3, 30, 26, 0.92)',
     waterLabel: '#a8eef7',
+    region: '#8ef0b6',
     sky: { sky: '#0a1f1b', horizon: '#1f4d43', fog: '#12342e' },
   },
 };
@@ -191,6 +209,7 @@ const LIGHT: MapPalette = {
   labelHalo: '#ffffff',
   roadLabel: '#55635a',
   waterLabel: '#2c7c99',
+  region: '#077e41',
   tree: { canopy: '#75c058', light: '#9bd87b', outline: '#3e7c33', trunk: '#8a6a4a' },
   relief: [
     [0, '#d7edc1'],
@@ -224,6 +243,7 @@ const LIGHT: MapPalette = {
     label: '#ffffff',
     labelHalo: 'rgba(15, 60, 52, 0.9)',
     waterLabel: '#e2fbff',
+    region: '#d6ffe7',
     sky: { sky: '#bfe8df', horizon: '#e6f5ef', fog: '#d4ebe4' },
   },
 };
@@ -236,6 +256,31 @@ export function mapPalette(theme: ThemeMode) {
 const name: ExpressionSpecification = ['coalesce', ['get', 'name:pt'], ['get', 'name']];
 const classIs = (...classes: string[]): ExpressionSpecification => ['match', ['get', 'class'], classes, true, false];
 const notTunnel: ExpressionSpecification = ['!=', ['get', 'brunnel'], 'tunnel'];
+
+/** O tracejado [traço, vão] deslocado `s` (0 ≤ s < traço + vão), sempre começando por um traço (que pode ter 0). */
+function dashAt([dash, gap]: [number, number], s: number): number[] {
+  return s < dash ? [dash - s, gap, s, 0] : [0, dash + gap - s, dash, s - dash];
+}
+
+/** As camadas do contorno da região, uma por fase do tracejado: só a primeira acesa (o mapa anima as outras). */
+function regionOutlineLayers(color: string): LayerSpecification[] {
+  const period = REGION_DASH[0] + REGION_DASH[1];
+  return Array.from({ length: REGION_PHASES }, (_, i) => ({
+    id: regionLayerId(i),
+    type: 'line' as const,
+    source: REGION_SOURCE,
+    layout: { 'line-join': 'round' as const },
+    paint: {
+      'line-color': color,
+      'line-width': byZoom([[3, 1.6], [10, 2.4]]),
+      'line-dasharray': dashAt(REGION_DASH, (i * period) / REGION_PHASES),
+      'line-opacity': i === 0 ? REGION_OPACITY : 0,
+      'line-opacity-transition': { duration: 0, delay: 0 },
+    },
+  }));
+}
+
+const emptyGeoJson = () => ({ type: 'geojson' as const, data: { type: 'FeatureCollection' as const, features: [] } });
 
 function byZoom(stops: [number, number][], base = 1.6): ExpressionSpecification {
   return ['interpolate', ['exponential', base], ['zoom'], ...stops.flat()] as ExpressionSpecification;
@@ -544,6 +589,7 @@ export function buildMapStyle(theme: ThemeMode, settings: MapSettings): StyleSpe
     paint: { 'line-color': p.boundary, 'line-width': byZoom([[3, 0.8], [10, 1.6]]), 'line-dasharray': [4, 2], 'line-opacity': 0.6 },
   });
 
+  layers.push(...regionOutlineLayers(p.region));
   layers.push(...labelLayers(p, labels));
 
   const style: StyleSpecification = {
@@ -552,6 +598,7 @@ export function buildMapStyle(theme: ThemeMode, settings: MapSettings): StyleSpe
     glyphs: MAP_SOURCES.glyphs,
     sources: {
       [omt]: { type: 'vector', url: MAP_SOURCES.vector },
+      [REGION_SOURCE]: emptyGeoJson(),
     },
     layers,
   };
@@ -798,6 +845,7 @@ function buildTopoStyle(theme: ThemeMode, settings: MapSettings): StyleSpecifica
       layout: { ...contourText, 'symbol-spacing': 360 },
       paint: { ...contourPaint, 'text-opacity': 0.85 },
     },
+    ...regionOutlineLayers(t.region),
     ...labelLayers({ label: t.label, labelHalo: t.labelHalo, roadLabel: t.label, waterLabel: t.waterLabel }, labels),
   ];
 
@@ -808,7 +856,8 @@ function buildTopoStyle(theme: ThemeMode, settings: MapSettings): StyleSpecifica
     sources: {
       [omt]: { type: 'vector', url: MAP_SOURCES.vector },
       satellite: { type: 'raster', tiles: [MAP_SOURCES.satellite], tileSize: 256, maxzoom: 18, attribution: MAP_SOURCES.satelliteAttribution },
-      [CONTOUR_SOURCE]: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      [CONTOUR_SOURCE]: emptyGeoJson(),
+      [REGION_SOURCE]: emptyGeoJson(),
     },
     layers,
   };

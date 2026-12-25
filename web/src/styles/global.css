@@ -1322,14 +1322,18 @@ input {
 }
 
 /*
- * Barra de rolagem fina, sem setas e afastada dos cantos arredondados.
+ * Barra de rolagem fina, sem setas e afastada dos cantos arredondados: a mesma em todo lugar que rola (painéis,
+ * janelas, a lista do núcleo, tabelas e filtros).
  * Chrome, Edge e Safari usam ::-webkit-scrollbar. Firefox não aceita margem na trilha e fica com a barra fina padrão.
  * scrollbar-width/scrollbar-color ficam só no Firefox: no Chrome eles desligam o ::-webkit-scrollbar.
  */
 .panel::-webkit-scrollbar,
 .side-panel::-webkit-scrollbar,
 .scope-menu::-webkit-scrollbar,
-.table-wrap::-webkit-scrollbar {
+.table-wrap::-webkit-scrollbar,
+.modal-card::-webkit-scrollbar,
+.nucleo-editor-side::-webkit-scrollbar,
+.region-filter::-webkit-scrollbar {
   width: 12px;
   height: 12px;
 }
@@ -1337,7 +1341,10 @@ input {
 .panel::-webkit-scrollbar-track,
 .side-panel::-webkit-scrollbar-track,
 .scope-menu::-webkit-scrollbar-track,
-.table-wrap::-webkit-scrollbar-track {
+.table-wrap::-webkit-scrollbar-track,
+.modal-card::-webkit-scrollbar-track,
+.nucleo-editor-side::-webkit-scrollbar-track,
+.region-filter::-webkit-scrollbar-track {
   margin-block: var(--scroll-inset, 4px);
   background: transparent;
 }
@@ -1345,7 +1352,10 @@ input {
 .panel::-webkit-scrollbar-thumb,
 .side-panel::-webkit-scrollbar-thumb,
 .scope-menu::-webkit-scrollbar-thumb,
-.table-wrap::-webkit-scrollbar-thumb {
+.table-wrap::-webkit-scrollbar-thumb,
+.modal-card::-webkit-scrollbar-thumb,
+.nucleo-editor-side::-webkit-scrollbar-thumb,
+.region-filter::-webkit-scrollbar-thumb {
   border: 4px solid transparent;
   border-radius: 999px;
   background: var(--axis) padding-box;
@@ -1354,7 +1364,10 @@ input {
 .panel::-webkit-scrollbar-thumb:hover,
 .side-panel::-webkit-scrollbar-thumb:hover,
 .scope-menu::-webkit-scrollbar-thumb:hover,
-.table-wrap::-webkit-scrollbar-thumb:hover {
+.table-wrap::-webkit-scrollbar-thumb:hover,
+.modal-card::-webkit-scrollbar-thumb:hover,
+.nucleo-editor-side::-webkit-scrollbar-thumb:hover,
+.region-filter::-webkit-scrollbar-thumb:hover {
   background-color: var(--text-muted);
 }
 
@@ -1362,8 +1375,14 @@ input {
 .side-panel::-webkit-scrollbar-button,
 .scope-menu::-webkit-scrollbar-button,
 .table-wrap::-webkit-scrollbar-button,
+.modal-card::-webkit-scrollbar-button,
+.nucleo-editor-side::-webkit-scrollbar-button,
+.region-filter::-webkit-scrollbar-button,
 .panel::-webkit-scrollbar-corner,
-.table-wrap::-webkit-scrollbar-corner {
+.table-wrap::-webkit-scrollbar-corner,
+.modal-card::-webkit-scrollbar-corner,
+.nucleo-editor-side::-webkit-scrollbar-corner,
+.region-filter::-webkit-scrollbar-corner {
   display: none;
   background: transparent;
 }
@@ -1372,7 +1391,10 @@ input {
   .panel,
   .side-panel,
   .scope-menu,
-  .table-wrap {
+  .table-wrap,
+  .modal-card,
+  .nucleo-editor-side,
+  .region-filter {
     scrollbar-width: thin;
     scrollbar-color: var(--axis) transparent;
   }
@@ -4565,11 +4587,19 @@ input {
   flex-wrap: nowrap;
 }
 
+/* Duas colunas que se empilham: cada região vai para a coluna mais curta (ver packColumns), sem buraco sob um cartão mais baixo */
 .region-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+  display: flex;
+  align-items: flex-start;
   gap: 14px;
-  align-items: start;
+}
+
+.region-col {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
 .region-card {
@@ -4817,6 +4847,8 @@ input {
 }
 
 .modal-card {
+  /* a barra de rolagem não encosta nos cantos arredondados */
+  --scroll-inset: 26px;
   width: min(480px, 100%);
   max-height: calc(100vh - 40px);
   overflow-y: auto;
@@ -5039,4 +5071,408 @@ input {
 .uf-chip:focus-visible {
   outline: 2px solid var(--green);
   outline-offset: 2px;
+}
+
+/* ---------- Núcleo: área do núcleo e plantios desenhados no mapa ---------- */
+.modal-card.is-wide {
+  width: min(1240px, 100%);
+  height: min(880px, calc(100vh - 40px));
+}
+
+.modal-card.is-wide .modal-body {
+  flex: 1;
+  min-height: 0;
+}
+
+.nucleo-editor {
+  /* As cores do mapa principal: núcleo verde, plantio âmbar */
+  --area-nucleo: #23a763;
+  --area-plantio: #f5b83d;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(300px, 370px) minmax(0, 1fr);
+  gap: 18px;
+}
+
+.nucleo-editor-side {
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  /* espaço para o anel de foco dos campos não ser cortado pela rolagem */
+  padding: 3px 6px 3px 3px;
+}
+
+.nucleo-editor-map {
+  position: relative;
+  min-height: 420px;
+  border-radius: 22px;
+  overflow: hidden;
+  border: 1px solid var(--tile-border);
+  background: var(--map-bg);
+  display: grid;
+}
+
+.area-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.area-list ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.area-list-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.area-list-head h3 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.area-list-head small {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.area-row {
+  --tone: var(--area-plantio);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 6px;
+  border-radius: 16px;
+  background: var(--tile-bg);
+  border: 1px solid var(--tile-border);
+  transition:
+    border-color 0.2s,
+    background 0.2s,
+    box-shadow 0.2s;
+}
+
+.area-row[data-kind='nucleo'] {
+  --tone: var(--area-nucleo);
+}
+
+.area-row.is-active {
+  border-color: color-mix(in srgb, var(--tone) 70%, transparent);
+  background: color-mix(in srgb, var(--tone) 9%, var(--tile-bg));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone) 35%, transparent);
+}
+
+.area-row-pick {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  cursor: pointer;
+}
+
+.area-row-pick:hover {
+  background: var(--control-hover);
+}
+
+.area-swatch {
+  width: 26px;
+  height: 26px;
+  overflow: visible;
+}
+
+.area-swatch path {
+  fill: color-mix(in srgb, var(--tone) 34%, transparent);
+  stroke: var(--tone);
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+}
+
+/* A área do núcleo é tracejada, como no mapa */
+.area-row[data-kind='nucleo'] .area-swatch path {
+  fill: color-mix(in srgb, var(--tone) 14%, transparent);
+  stroke-dasharray: 3.2 2.2;
+}
+
+.area-row-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.area-row-title {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.area-name {
+  width: 100%;
+  padding: 6px 10px;
+  margin-left: -4px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.area-name:hover {
+  border-color: var(--control-border);
+}
+
+.area-name:focus {
+  outline: 2px solid var(--green);
+  outline-offset: 0;
+  background: var(--input-bg);
+}
+
+.area-row-body small {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.area-row-body small.is-invalid {
+  color: var(--status-critical-ink);
+}
+
+.area-placement {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--control);
+  border: 1px solid var(--control-border);
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.area-placement[data-placement='fora'],
+.area-placement[data-placement='parte'] {
+  border-color: color-mix(in srgb, var(--area-nucleo) 55%, transparent);
+  border-style: dashed;
+}
+
+.area-empty {
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px dashed var(--tile-border);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+/* Editor do mapa */
+.area-editor {
+  position: relative;
+  min-height: 0;
+}
+
+/* Com o seletor composto: o CSS do MapLibre (.maplibregl-map { position: relative }) carrega depois e, com o
+   mesmo peso, deixaria o mapa com altura zero */
+.area-editor .area-editor-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.area-editor-canvas canvas:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: -2px;
+}
+
+.area-editor-failed {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.area-editor-top {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 72px;
+  z-index: 2;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.area-editor-hint,
+.area-editor-tools,
+.area-editor-side {
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    0 8px 24px rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(20px) saturate(150%);
+}
+
+.area-editor-hint {
+  max-width: 460px;
+  padding: 9px 14px;
+  border-radius: 16px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.area-editor-hint.is-invalid {
+  color: var(--status-critical-ink);
+}
+
+.area-editor-tools {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  pointer-events: auto;
+}
+
+.area-editor-tools button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 36px;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.area-editor-tools button:hover:not(:disabled) {
+  background: var(--control-hover);
+}
+
+.area-editor-tools button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.area-editor-tools button.is-primary {
+  padding: 0 14px 0 10px;
+  background: linear-gradient(180deg, var(--primary-top), var(--primary-bottom));
+  color: #fff;
+  box-shadow: inset 0 0 0 1px var(--primary-border);
+}
+
+.area-editor-side {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  border-radius: 999px;
+}
+
+.area-editor-side button {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.area-editor-side button:hover {
+  background: var(--control-hover);
+}
+
+.area-editor-side button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--green) 24%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--green) 70%, transparent);
+}
+
+.area-editor-side > span {
+  width: 22px;
+  height: 1px;
+  background: var(--glass-border);
+}
+
+.area-editor .maplibregl-ctrl-attrib {
+  font-size: 10px;
+}
+
+@media (max-width: 900px) {
+  .modal-card.is-wide {
+    height: auto;
+  }
+
+  /* Empilhado, o cartão rola inteiro: o corpo não encolhe (senão o conteúdo vaza sob o rodapé) */
+  .modal-card.is-wide .modal-body,
+  .nucleo-editor {
+    flex: none;
+  }
+
+  .nucleo-editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nucleo-editor-side {
+    overflow: visible;
+  }
+
+  .nucleo-editor-map {
+    order: -1;
+    min-height: 0;
+    height: 58vh;
+  }
+
+  .area-editor-top {
+    right: 64px;
+    flex-direction: column;
+  }
+}
+
+.nucleo-warn {
+  display: block;
+  font-style: normal;
+  color: var(--status-warning, #f5b83d);
 }

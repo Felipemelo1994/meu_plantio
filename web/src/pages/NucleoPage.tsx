@@ -69,11 +69,12 @@ export function NucleoPage() {
           longitude: p.longitude!,
           status: p.fertilizationStatus,
           title: p.species,
-          subtitle: dueText(p),
+          subtitle: p.plantio ? `${p.plantio.name} · ${dueText(p)}` : dueText(p),
           photoUrl: p.photoUrl,
         }))
     : null;
-  useMapScene({ nucleoId: id, pins, fitKey: `nucleo:${id}:${status}:${species}` });
+  // Os estados da região do núcleo ficam com o contorno tracejado
+  useMapScene({ nucleoId: id, pins, areas: data?.areas, outline: data?.nucleo.region.ufs, fitKey: `nucleo:${id}:${status}:${species}` });
 
   const back = isCoordinator ? { to: `/${query}`, label: 'Voltar para todos os núcleos' } : undefined;
 

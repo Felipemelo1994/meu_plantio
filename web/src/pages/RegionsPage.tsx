@@ -1,12 +1,14 @@
-import { useState, type CSSProperties } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router';
-import { Map as MapIcon, MapPinned, Pencil, Plus, Trash2, Users } from 'lucide-react';
-import { PlantIcon } from '../components/icons';
+import { MapIcon, MapPinned, Pencil, Plus, Trash, Users } from '../lib/icons';
+import { NucleoForm } from '../components/NucleoForm';
+import { NucleoIcon } from '../components/icons';
 import { Modal } from '../components/Modal';
 import { PanelColumn, PanelHeader } from '../components/Panel';
 import { StateShape } from '../components/StateShape';
-import { EmptyState, ErrorState, IconCircle, LoadingState, Pills, RefreshButton } from '../components/ui';
-import { api, ApiError, type RegionWithNucleos } from '../lib/api';
+import { EmptyState, ErrorState, IconCircle, LoadingState, RefreshButton } from '../components/ui';
+import { api, ApiError, type MapArea, type RegionWithNucleos } from '../lib/api';
+import { useMapScene } from '../lib/mapScene';
 import { useAuth } from '../lib/auth';
 import { STATES } from '../lib/brStates';
 
@@ -26,6 +28,26 @@ type Dialog =
 
 const ordinal = (n: number) => `${n}ª`;
 
+/** Largura mínima para duas colunas de cartões (2 × 420px + espaço) */
+const WIDE_MIN = 854;
+const GAP = 14;
+
+/** Coloca cada região, na ordem, na coluna mais curta: cartões de qualquer altura se encaixam sem buracos */
+function packColumns(ids: string[], heights: Map<string, number>, count: number): string[][] {
+  const cols: string[][] = Array.from({ length: count }, () => []);
+  const tops = new Array<number>(count).fill(0);
+  for (const id of ids) {
+    let k = 0;
+    for (let c = 1; c < count; c++) if (tops[c] < tops[k]) k = c;
+    cols[k].push(id);
+    tops[k] += (heights.get(id) ?? 0) + GAP;
+  }
+  return cols;
+}
+
+const sameLayout = (a: string[][], b: string[][]) =>
+  a.length === b.length && a.every((col, c) => col.length === b[c].length && col.every((id, k) => id === b[c][k]));
+
 /**
  * "Regiões e núcleos": o Coordenador Geral cria e edita regiões (ex.: 2ª Região = Amazonas) e núcleos em qualquer uma;
  * o Coordenador Regional cria e edita os núcleos da própria região.
@@ -34,6 +56,34 @@ export function RegionsPage() {
   const { isGeneral } = useAuth();
   const { data, error, fetching, reload } = useQuery(() => api.regions(), 'regions');
   const [dialog, setDialog] = useState<Dialog>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(true);
+  const [layout, setLayout] = useState<string[][]>([]);
+
+  // Duas colunas quando a tela comporta; abaixo disso, uma coluna só
+  useLayoutEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const update = () => setWide(el.clientWidth >= WIDE_MIN);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // A cada render, mede os cartões no DOM e reorganiza as colunas (só atualiza se a distribuição mudou)
+  useLayoutEffect(() => {
+    const el = wrapRef.current;
+    if (!el || !data) return;
+    const heights = new Map<string, number>();
+    el.querySelectorAll<HTMLElement>('[data-region-id]').forEach((s) => heights.set(s.dataset.regionId ?? '', s.offsetHeight));
+    const next = packColumns(
+      data.map((r) => r.id),
+      heights,
+      wide ? 2 : 1,
+    );
+    setLayout((prev) => (sameLayout(prev, next) ? prev : next));
+  });
 
   const refresh = () => {
     // Núcleos e regiões aparecem em várias telas (seletor, estatísticas): recarrega tudo
@@ -42,6 +92,23 @@ export function RegionsPage() {
   };
 
   const totalNucleos = data?.reduce((s, r) => s + r.nucleos.length, 0) ?? 0;
+
+  // O mapa de fundo mostra as áreas dos núcleos e dos plantios (os marcadores das plantas continuam os da tela anterior)
+  const areas: MapArea[] | undefined = data?.flatMap((r) =>
+    r.nucleos.flatMap((n) => [
+      ...(n.area ? [{ id: n.id, kind: 'nucleo' as const, nucleoId: n.id, name: n.name, area: n.area }] : []),
+      ...(n.plantios ?? []).map((p) => ({ id: p.id, kind: 'plantio' as const, nucleoId: n.id, name: p.name, area: p.area })),
+    ]),
+  );
+  useMapScene({ pins: null, areas, fitKey: '' });
+
+  const regions = data ?? [];
+  const byId = new Map<string, RegionWithNucleos>(regions.map((r) => [r.id, r] as const));
+  const order = new Map<string, number>(regions.map((r, i) => [r.id, i] as const));
+  const placed = Array.from({ length: wide ? 2 : 1 }, (_, c) => (layout[c] ?? []).filter((id) => byId.has(id)));
+  // Regiões que ainda não estão no layout (recém-carregadas) entram na primeira coluna até a próxima medição
+  const placedIds = new Set(placed.flat());
+  placed[0].push(...regions.map((r) => r.id).filter((id) => !placedIds.has(id)));
 
   return (
     <PanelColumn nucleo={null} view="mapa" wide label="Regiões e núcleos">
@@ -65,108 +132,124 @@ export function RegionsPage() {
       {!data && !error ? <LoadingState /> : null}
       {data && !data.length ? <EmptyState>Nenhuma região cadastrada ainda. Crie a primeira em “Nova região”.</EmptyState> : null}
 
-      <div className="region-list">
-        {data?.map((r, i) => (
-          <section key={r.id} className="card region-card" style={{ '--i': i } as CSSProperties} aria-labelledby={`region-${r.id}`}>
-            <header className="region-head">
-              <span className="region-badge" aria-hidden="true">
-                <StateShape ufs={r.ufs} size={58} />
-                <strong>{ordinal(r.number)}</strong>
-              </span>
-              <div className="region-title">
-                <h2 id={`region-${r.id}`}>
-                  {r.label} <span>· {r.name}</span>
-                </h2>
-                <p>
-                  {stateNames(r.ufs)} · {plural(r.nucleos.length, 'núcleo', 'núcleos')} ·{' '}
-                  {plural(
-                    r.nucleos.reduce((s, n) => s + n.activePlants, 0),
-                    'planta ativa',
-                    'plantas ativas',
-                  )}
-                </p>
-              </div>
-              <div className="region-actions">
-                <Link
-                  to={`/estatisticas?regiao=${r.id}`}
-                  className="icon-button"
-                  title="Estatísticas da região"
-                  aria-label={`Estatísticas da ${r.label}`}
+      <div className="region-list" ref={wrapRef}>
+        {placed.map((ids, c) => (
+          <div key={c} className="region-col">
+            {ids.map((id) => {
+              const r = byId.get(id)!;
+              const i = order.get(id) ?? 0;
+              return (
+                <section
+                  key={r.id}
+                  className="card region-card"
+                  style={{ '--i': i } as CSSProperties}
+                  aria-labelledby={`region-${r.id}`}
+                  data-region-id={r.id}
                 >
-                  <MapIcon size={17} />
-                </Link>
-                {isGeneral ? (
-                  <>
-                    <button
-                      type="button"
-                      className="icon-button"
-                      title="Editar região"
-                      aria-label={`Editar ${r.label}`}
-                      onClick={() => setDialog({ kind: 'region', region: r })}
-                    >
-                      <Pencil size={17} />
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-button is-danger"
-                      title={r.nucleos.length ? 'Mova ou remova os núcleos antes' : 'Remover região'}
-                      aria-label={`Remover ${r.label}`}
-                      disabled={r.nucleos.length > 0}
-                      onClick={() => setDialog({ kind: 'delete-region', region: r })}
-                    >
-                      <Trash2 size={17} />
-                    </button>
-                  </>
-                ) : null}
-              </div>
-            </header>
+                  <header className="region-head">
+                    <span className="region-badge" aria-hidden="true">
+                      <StateShape ufs={r.ufs} size={58} />
+                      <strong>{ordinal(r.number)}</strong>
+                    </span>
+                    <div className="region-title">
+                      <h2 id={`region-${r.id}`}>
+                        {r.label} <span>· {r.name}</span>
+                      </h2>
+                      <p>
+                        {stateNames(r.ufs)} · {plural(r.nucleos.length, 'núcleo', 'núcleos')} ·{' '}
+                        {plural(
+                          r.nucleos.reduce((s, n) => s + n.activePlants, 0),
+                          'planta ativa',
+                          'plantas ativas',
+                        )}
+                      </p>
+                    </div>
+                    <div className="region-actions">
+                      <Link
+                        to={`/estatisticas?regiao=${r.id}`}
+                        className="icon-button"
+                        title="Estatísticas da região"
+                        aria-label={`Estatísticas da ${r.label}`}
+                      >
+                        <MapIcon size={17} />
+                      </Link>
+                      {isGeneral ? (
+                        <>
+                          <button
+                            type="button"
+                            className="icon-button"
+                            title="Editar região"
+                            aria-label={`Editar ${r.label}`}
+                            onClick={() => setDialog({ kind: 'region', region: r })}
+                          >
+                            <Pencil size={17} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-button is-danger"
+                            title={r.nucleos.length ? 'Mova ou remova os núcleos antes' : 'Remover região'}
+                            aria-label={`Remover ${r.label}`}
+                            disabled={r.nucleos.length > 0}
+                            onClick={() => setDialog({ kind: 'delete-region', region: r })}
+                          >
+                            <Trash size={17} />
+                          </button>
+                        </>
+                      ) : null}
+                    </div>
+                  </header>
 
-            {r.nucleos.length ? (
-              <ul className="nucleo-list">
-                {r.nucleos.map((n, j) => (
-                  <li key={n.id} className="nucleo-row" style={{ '--j': j } as CSSProperties}>
-                    <Link to={`/nucleos/${n.id}`} className="nucleo-main">
-                      <IconCircle size={42}>
-                        <PlantIcon size={20} />
-                      </IconCircle>
-                      <span className="nucleo-text">
-                        <strong>{n.name}</strong>
-                        <small>
-                          Adubar a cada {n.fertilizationPeriodMonths} meses · <Users size={12} aria-hidden="true" /> {formatNumber(n.users)}{' '}
-                          · {plural(n.activePlants, 'planta ativa', 'plantas ativas')}
-                        </small>
-                      </span>
-                    </Link>
-                    <button
-                      type="button"
-                      className="icon-button"
-                      title="Editar núcleo"
-                      aria-label={`Editar ${n.name}`}
-                      onClick={() => setDialog({ kind: 'nucleo', region: r, nucleo: n })}
-                    >
-                      <Pencil size={16} />
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-button is-danger"
-                      title={n.users || n.activePlants ? 'O núcleo ainda tem pessoas ou plantas' : 'Remover núcleo'}
-                      aria-label={`Remover ${n.name}`}
-                      disabled={n.users > 0 || n.activePlants > 0}
-                      onClick={() => setDialog({ kind: 'delete-nucleo', nucleo: n })}
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="region-empty">Nenhum núcleo nesta região ainda.</p>
-            )}
-            <button type="button" className="add-row" onClick={() => setDialog({ kind: 'nucleo', region: r })}>
-              <Plus size={18} aria-hidden="true" />
-              Novo núcleo na {r.label}
-            </button>
-          </section>
+                  {r.nucleos.length ? (
+                    <ul className="nucleo-list">
+                      {r.nucleos.map((n, j) => (
+                        <li key={n.id} className="nucleo-row" style={{ '--j': j } as CSSProperties}>
+                          <Link to={`/nucleos/${n.id}`} className="nucleo-main">
+                            <IconCircle size={42}>
+                              <NucleoIcon size={20} />
+                            </IconCircle>
+                            <span className="nucleo-text">
+                              <strong>{n.name}</strong>
+                              <small>
+                                A cada {n.fertilizationPeriodMonths} meses · <Users size={12} aria-hidden="true" /> {formatNumber(n.users)} ·{' '}
+                                {plural(n.activePlants, 'planta', 'plantas')} ·{' '}
+                                {n.plantios?.length ? plural(n.plantios.length, 'plantio', 'plantios') : 'sem plantios'}
+                                {n.area ? null : <em className="nucleo-warn">Sem área no mapa: edite para desenhar</em>}
+                              </small>
+                            </span>
+                          </Link>
+                          <button
+                            type="button"
+                            className="icon-button"
+                            title="Editar núcleo"
+                            aria-label={`Editar ${n.name}`}
+                            onClick={() => setDialog({ kind: 'nucleo', region: r, nucleo: n })}
+                          >
+                            <Pencil size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-button is-danger"
+                            title={n.users || n.activePlants ? 'O núcleo ainda tem pessoas ou plantas' : 'Remover núcleo'}
+                            aria-label={`Remover ${n.name}`}
+                            disabled={n.users > 0 || n.activePlants > 0}
+                            onClick={() => setDialog({ kind: 'delete-nucleo', nucleo: n })}
+                          >
+                            <Trash size={16} />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="region-empty">Nenhum núcleo nesta região ainda.</p>
+                  )}
+                  <button type="button" className="add-row" onClick={() => setDialog({ kind: 'nucleo', region: r })}>
+                    <Plus size={18} aria-hidden="true" />
+                    Novo núcleo na {r.label}
+                  </button>
+                </section>
+              );
+            })}
+          </div>
         ))}
       </div>
 
@@ -323,92 +406,6 @@ function RegionForm({
   );
 }
 
-const PERIODS = [3, 4, 5, 6].map((m) => ({ value: m, label: `${m} meses` }));
-
-function NucleoForm({
-  region,
-  nucleo,
-  regions,
-  canMove,
-  onClose,
-  onSaved,
-}: {
-  region: RegionWithNucleos;
-  nucleo?: NucleoItem;
-  regions: RegionWithNucleos[];
-  canMove: boolean;
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const [name, setName] = useState(nucleo?.name ?? '');
-  const [regionId, setRegionId] = useState(region.id);
-  const [period, setPeriod] = useState(nucleo?.fertilizationPeriodMonths ?? 3);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-
-  const submit = async () => {
-    if (name.trim().length < 2) return setError('Informe o nome do núcleo');
-    setBusy(true);
-    setError('');
-    try {
-      const data = { name: name.trim(), regionId, fertilizationPeriodMonths: period };
-      if (nucleo) await api.updateNucleo(nucleo.id, data);
-      else await api.createNucleo(data);
-      onSaved();
-      onClose();
-    } catch (e) {
-      setError(message(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal
-      open
-      title={nucleo ? `Editar ${nucleo.name}` : 'Novo núcleo'}
-      icon={<PlantIcon size={20} />}
-      onClose={onClose}
-      onSubmit={submit}
-      footer={
-        <>
-          <button type="button" className="button-secondary" onClick={onClose}>
-            Cancelar
-          </button>
-          <button type="submit" className="button-primary" disabled={busy}>
-            {busy ? 'Salvando…' : nucleo ? 'Salvar' : 'Criar núcleo'}
-          </button>
-        </>
-      }
-    >
-      <label className="field">
-        <span>Nome do núcleo</span>
-        <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Jardim do Norte" autoFocus />
-      </label>
-      <label className="field">
-        <span>Região</span>
-        <select value={regionId} onChange={(e) => setRegionId(e.target.value)} disabled={!canMove}>
-          {regions.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.label} · {r.name}
-            </option>
-          ))}
-        </select>
-        {!canMove ? <small className="field-hint">Só o Coordenador Geral muda um núcleo de região.</small> : null}
-      </label>
-      <div className="field">
-        <span>Adubar a cada</span>
-        <Pills label="Período de adubamento" options={PERIODS} value={period} onChange={setPeriod} />
-      </div>
-      {error ? (
-        <p className="form-error" role="alert">
-          {error}
-        </p>
-      ) : null}
-    </Modal>
-  );
-}
-
 function ConfirmDelete({
   title,
   text,
@@ -428,7 +425,7 @@ function ConfirmDelete({
     <Modal
       open
       title={title}
-      icon={<Trash2 size={20} />}
+      icon={<Trash size={20} />}
       onClose={onClose}
       footer={
         <>

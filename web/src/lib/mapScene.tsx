@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { FertilizationStatus } from './api';
+import type { MapArea } from './geo';
 
 /** Um marcador do mapa. `status` nulo = planta finalizada. */
 export interface MapPin {
@@ -21,6 +22,10 @@ export interface MapScene {
   fitKey: string;
   /** Núcleo em foco (null = todos). Usado pelas abas do topo. */
   nucleoId: string | null;
+  /** Áreas desenhadas no mapa: núcleos e plantios. */
+  areas: MapArea[];
+  /** Estados (UFs) da região em foco: ganham o contorno tracejado animado. */
+  outline: string[];
 }
 
 export interface SceneInput {
@@ -30,6 +35,10 @@ export interface SceneInput {
   pins: MapPin[] | null;
   selectedId?: string | null;
   fitKey: string;
+  /** Áreas de núcleos e plantios; `undefined` mantém as anteriores. */
+  areas?: MapArea[];
+  /** UFs a contornar; `undefined` mantém o contorno atual (ex.: página ainda carregando). */
+  outline?: string[];
 }
 
 export interface MapControls {
@@ -53,6 +62,8 @@ export function MapSceneProvider({ children }: { children: ReactNode }) {
         pins: input.pins ?? prev?.pins ?? [],
         selectedId: loaded ? (input.selectedId ?? null) : (prev?.selectedId ?? null),
         fitKey: loaded ? input.fitKey : (prev?.fitKey ?? ''),
+        areas: input.areas ?? prev?.areas ?? [],
+        outline: input.outline ?? prev?.outline ?? [],
       };
     });
   }, []);
@@ -86,6 +97,8 @@ export function useMapScene(input: SceneInput) {
     input.nucleoId === undefined ? '~' : String(input.nucleoId),
     input.selectedId ?? '',
     input.fitKey,
+    input.outline === undefined ? '~' : input.outline.join(','),
+    input.areas === undefined ? '~' : input.areas.map((a) => `${a.id}:${a.name}:${a.area.length}:${a.area[0]?.join(',')}`).join('|'),
     input.pins === null
       ? '~'
       : input.pins.map((p) => [p.id, p.status, p.latitude, p.longitude, p.title, p.subtitle, p.photoUrl ?? ''].join(':')).join('|'),
@@ -93,6 +106,11 @@ export function useMapScene(input: SceneInput) {
   useEffect(() => {
     setScene(latest.current);
   }, [signature, setScene]);
+}
+
+/** UFs das regiões (sem repetir), para o contorno do mapa. */
+export function regionUfs(regions: { ufs: string[] }[]) {
+  return [...new Set(regions.flatMap((r) => r.ufs))];
 }
 
 /** Comandos para o mapa: centralizar numa planta, enquadrar todas, destacar ao passar o mouse na lista. */

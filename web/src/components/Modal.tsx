@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
-import { X } from 'lucide-react';
+import { Close } from '../lib/icons';
 
 /**
  * Modal de vidro (sobre o mapa), com o <dialog> nativo: prende o foco, fecha com Esc e
@@ -13,6 +13,7 @@ export function Modal({
   children,
   footer,
   onSubmit,
+  wide = false,
 }: {
   open: boolean;
   title: string;
@@ -22,6 +23,8 @@ export function Modal({
   footer?: ReactNode;
   /** Com `onSubmit`, o conteúdo vira um formulário (Enter envia). */
   onSubmit?: () => void;
+  /** Cartão mais largo (formulários com mapa). */
+  wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
@@ -39,7 +42,7 @@ export function Modal({
         {icon ? <span className="modal-icon">{icon}</span> : null}
         <h2 id={id}>{title}</h2>
         <button type="button" className="modal-close" onClick={onClose} aria-label="Fechar">
-          <X size={18} />
+          <Close size={18} />
         </button>
       </header>
       <div className="modal-body">{children}</div>
@@ -64,7 +67,7 @@ export function Modal({
       {open ? (
         onSubmit ? (
           <form
-            className="modal-card"
+            className={`modal-card${wide ? ' is-wide' : ''}`}
             onSubmit={(e) => {
               e.preventDefault();
               onSubmit();
@@ -73,7 +76,7 @@ export function Modal({
             {body}
           </form>
         ) : (
-          <div className="modal-card">{body}</div>
+          <div className={`modal-card${wide ? ' is-wide' : ''}`}>{body}</div>
         )
       ) : null}
     </dialog>

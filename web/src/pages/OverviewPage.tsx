@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { StatusBar } from '../components/charts/StatusBar';
-import { PlantIcon } from '../components/icons';
+import { NucleoIcon } from '../components/icons';
 import {
   ChipFilter,
   PanelColumn,
@@ -18,7 +18,7 @@ import { EmptyState, ErrorState, IconCircle, ListRow, LoadingState, PlantThumb, 
 import { api, type StatusCounts } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { firstName, formatNumber, formatPercent, percentOf, plural } from '../lib/format';
-import { useMapControls, useMapScene, type MapPin } from '../lib/mapScene';
+import { regionUfs, useMapControls, useMapScene, type MapPin } from '../lib/mapScene';
 import { statusMeta } from '../lib/status';
 import { usePeriod } from '../lib/usePeriod';
 import { useQuery } from '../lib/useQuery';
@@ -64,7 +64,14 @@ export function OverviewPage() {
         subtitle: `Núcleo ${nucleoName.get(p.nucleoId) ?? ''}`,
       }))
     : null;
-  useMapScene({ nucleoId: null, pins, fitKey: `overview:${status}:${species}` });
+  // Todos os núcleos: contorna os estados de todas as regiões que têm núcleo
+  useMapScene({
+    nucleoId: null,
+    pins,
+    areas: data?.areas,
+    outline: data ? regionUfs(data.regions.filter((r) => r.nucleoIds.length)) : undefined,
+    fitKey: `overview:${status}:${species}`,
+  });
 
   if (!data) {
     return (
@@ -134,7 +141,7 @@ export function OverviewPage() {
                 to={`/nucleos/${n.id}${query}`}
                 icon={
                   <IconCircle size={46}>
-                    <PlantIcon size={22} />
+                    <NucleoIcon size={22} />
                   </IconCircle>
                 }
                 title={n.name}

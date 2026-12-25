@@ -1,12 +1,12 @@
 import { Fragment } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
-import { Camera, CircleCheck, Flag, MapPin as MapPinIcon } from 'lucide-react';
+import { Camera, CheckCircle, Finished, MapPin as MapPinIcon } from '../lib/icons';
 import { PlantingMapCard } from '../components/charts/PlantingMap';
 import { CumulativeCard, CurvesCard, DashSection, DonutCard, RadialBarsCard, type RadialBar } from '../components/charts/DashCharts';
 import { DataTable } from '../components/charts/ChartCard';
 import { ArcGauge, CoverageRow, GaugeItem, GaugesCard, RankCard, TickDial, WaveGauge, type RankItem } from '../components/charts/AppCharts';
 import { StatusBar, StatusKey } from '../components/charts/StatusBar';
-import { FertilizerIcon, PlantIcon } from '../components/icons';
+import { FertilizerIcon, NucleoIcon, PlantIcon } from '../components/icons';
 import { PanelColumn, PanelHeader, usePeriodQuery } from '../components/Panel';
 import {
   Avatar,
@@ -24,7 +24,7 @@ import { api, type PlantRow } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { dueText, formatDate, formatNumber, formatPercent, formatTime, monthLong, monthTick, percentOf, plural } from '../lib/format';
 import { statusMeta } from '../lib/status';
-import { useMapControls, useMapScene, type MapPin } from '../lib/mapScene';
+import { regionUfs, useMapControls, useMapScene, type MapPin } from '../lib/mapScene';
 import { PERIOD_OPTIONS, usePeriod } from '../lib/usePeriod';
 import { useQuery } from '../lib/useQuery';
 
@@ -60,7 +60,9 @@ export function OverviewStatsPage() {
         subtitle: `Núcleo ${nucleoName.get(p.nucleoId) ?? ''}`,
       }))
     : null;
-  useMapScene({ nucleoId: null, pins, fitKey: 'overview:TODAS:' });
+  // Os estados da região escolhida (ou de todas as que têm núcleo) ficam com o contorno tracejado
+  const outline = data ? regionUfs(data.region ? [data.region] : data.regions.filter((r) => r.nucleoIds.length)) : undefined;
+  useMapScene({ nucleoId: null, pins, areas: data?.areas, outline, fitKey: 'overview:TODAS:' });
 
   if (!data) {
     return (
@@ -151,7 +153,7 @@ export function OverviewStatsPage() {
                       to={`/nucleos/${n.id}/estatisticas${query}`}
                       icon={
                         <IconCircle size={46}>
-                          <PlantIcon size={22} />
+                          <NucleoIcon size={22} />
                         </IconCircle>
                       }
                       title={n.name}
@@ -169,7 +171,7 @@ export function OverviewStatsPage() {
           <PlantingMapCard
             className="span-6"
             plants={data.points}
-            ufs={[...new Set(shownRegions.flatMap((r) => r.ufs))]}
+            ufs={regionUfs(shownRegions)}
             title={shownRegions.length === 1 ? `Plantio na ${shownRegions[0].label}` : 'Plantio por região'}
             place={shownRegions.length === 1 ? shownRegions[0].name : 'Plantio'}
             subtitle={`Áreas de mariri e chacrona nos ${plural(totals.nucleos, 'núcleo', 'núcleos')}`}
@@ -211,7 +213,7 @@ function SummaryGauges({
       <GaugeItem icon={<FertilizerIcon size={16} />} label={middle.label}>
         <WaveGauge value={formatNumber(middle.value)} fraction={middle.fraction} />
       </GaugeItem>
-      <GaugeItem icon={<CircleCheck size={16} aria-hidden="true" />} label="Em dia">
+      <GaugeItem icon={<CheckCircle size={16} aria-hidden="true" />} label="Em dia">
         <ArcGauge value={String(Math.round(upToDate))} unit="%" fraction={upToDate / 100} />
       </GaugeItem>
     </>
@@ -266,7 +268,7 @@ export function NucleoStatsPage() {
           photoUrl: p.photoUrl,
         }))
     : null;
-  useMapScene({ nucleoId: id, pins, fitKey: `nucleo:${id}:TODAS:` });
+  useMapScene({ nucleoId: id, pins, areas: data?.areas, outline: data?.nucleo.region.ufs, fitKey: `nucleo:${id}:TODAS:` });
 
   if (!data) {
     return (
@@ -441,7 +443,7 @@ export function NucleoStatsPage() {
                 total={active.length}
               />
               <CoverageRow
-                icon={<Flag size={18} aria-hidden="true" />}
+                icon={<Finished size={18} aria-hidden="true" />}
                 color="var(--status-warning)"
                 label={
                   data.finishReasons.length

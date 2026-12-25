@@ -2,6 +2,7 @@
  * Contornos dos 27 estados (lon,lat), simplificados para os gráficos das estatísticas.
  * Fonte: IBGE, API de malhas territoriais (servicodados.ibge.gov.br/api/v3/malhas), qualidade intermediária.
  */
+import type { FeatureCollection, MultiLineString } from 'geojson';
 export interface BrState {
   uf: string;
   name: string;
@@ -257,6 +258,21 @@ export const STATES: BrState[] = [
 ];
 
 export const stateByUf = (uf: string) => STATES.find((s) => s.uf === uf);
+
+/** Contorno dos estados como linhas (os anéis fechados), para o tracejado da região em foco no mapa. */
+export function statesOutline(ufs: string[]): FeatureCollection<MultiLineString> {
+  const close = (ring: [number, number][]) => {
+    const [a, b] = [ring[0], ring[ring.length - 1]];
+    return a[0] === b[0] && a[1] === b[1] ? ring : [...ring, a];
+  };
+  return {
+    type: 'FeatureCollection',
+    features: [...new Set(ufs)]
+      .map(stateByUf)
+      .filter((s): s is BrState => !!s)
+      .map((s) => ({ type: 'Feature', properties: { uf: s.uf }, geometry: { type: 'MultiLineString', coordinates: s.rings.map(close) } })),
+  };
+}
 
 /**
  * Retângulo [oeste, sul, leste, norte] que cobre os estados de uma região: usado para enquadrar o mapa na região do

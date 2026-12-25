@@ -1,5 +1,5 @@
 import { Link, useParams } from 'react-router';
-import { CalendarDays, Crosshair, ExternalLink, Flag, History, MapPin, Sprout, Timer } from 'lucide-react';
+import { Calendar, Crosshair, ExternalLink, Finished, History, MapPin, Leaf, Timer } from '../lib/icons';
 import { Timeline } from '../components/charts/Timeline';
 import { FertilizerIcon, PlantIcon } from '../components/icons';
 import { PanelColumn, PanelHeader, PanelSection, usePeriodQuery } from '../components/Panel';
@@ -60,7 +60,7 @@ export function PlantPage() {
       }));
     pins = [...others, ...self];
   }
-  useMapScene({ nucleoId: p ? p.nucleo.id : undefined, pins, selectedId: id, fitKey: `plant:${id}` });
+  useMapScene({ nucleoId: p ? p.nucleo.id : undefined, pins, areas: neighbors.data?.areas, selectedId: id, fitKey: `plant:${id}` });
 
   if (!p) {
     return (
@@ -84,7 +84,7 @@ export function PlantPage() {
     <PanelColumn nucleo={p.nucleo} view="mapa" label={`Planta ${p.species}`}>
       <PanelHeader
         back={{ to: `/nucleos/${p.nucleo.id}${query}`, label: `Voltar para o núcleo ${p.nucleo.name}` }}
-        eyebrow={`Núcleo ${p.nucleo.name}`}
+        eyebrow={p.plantio ? `Núcleo ${p.nucleo.name} · ${p.plantio.name}` : `Núcleo ${p.nucleo.name}`}
         title="Info da planta"
         actions={<RefreshButton onClick={reload} fetching={fetching} small />}
       />
@@ -120,12 +120,12 @@ export function PlantPage() {
         <p className="cover-meta">
           {status || finished ? (
             <span className="cover-meta-item">
-              {status ? <StatusIcon status={status} size={15} /> : <Flag size={15} color="var(--text-muted)" aria-hidden="true" />}
+              {status ? <StatusIcon status={status} size={15} /> : <Finished size={15} color="var(--text-muted)" aria-hidden="true" />}
               {finished ? 'Finalizada' : statusMeta[status!].label}
             </span>
           ) : null}
           <span className="cover-meta-item">
-            <CalendarDays size={15} color="var(--status-warning)" aria-hidden="true" />
+            <Calendar size={15} color="var(--status-warning)" aria-hidden="true" />
             Plantada em {shortDate(planted)}
           </span>
         </p>
@@ -155,7 +155,7 @@ export function PlantPage() {
       <section className="card status-card" aria-label="Situação de adubamento">
         <div className="status-card-head">
           <IconCircle tone={tone} size={54}>
-            {status ? <StatusIcon status={status} size={26} /> : <Flag size={24} />}
+            {status ? <StatusIcon status={status} size={26} /> : <Finished size={24} />}
           </IconCircle>
           <div>
             <p className="status-card-title">{dueText(p)}</p>
@@ -184,7 +184,7 @@ export function PlantPage() {
       {finished ? (
         <section className="card finish-card">
           <IconCircle tone="var(--status-critical)" size={46}>
-            <Flag size={22} />
+            <Finished size={22} />
           </IconCircle>
           <div>
             <strong>Finalizada em {formatDate(p.finishedAt)}</strong>
@@ -209,7 +209,7 @@ export function PlantPage() {
           value={stats.daysSinceLastFertilization != null ? plural(stats.daysSinceLastFertilization, 'dia', 'dias') : '—'}
           label="Desde a última"
         />
-        <StatTile icon={<Sprout size={22} />} value={formatAge(stats.ageDays)} label="Idade" />
+        <StatTile icon={<Leaf size={22} />} value={formatAge(stats.ageDays)} label="Idade" />
       </div>
 
       <PanelSection id="timeline-title" title="Linha do tempo">
