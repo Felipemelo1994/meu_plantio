@@ -1,8 +1,10 @@
 import { Platform, StyleSheet, View } from 'react-native';
 import { Camera, Map, Marker } from '@maplibre/maplibre-react-native';
+import { mapStyleFor } from '@/lib/mapStyle';
 import { interactiveProps } from './PlantLocationMap';
 import { GlassSurface } from './glass';
-import { brand, radius } from '@/theme/tokens';
+import { radius, type Palette } from '@/theme/tokens';
+import { useStyles, useColors } from '@/theme/ThemeProvider';
 
 /** Mapa em moldura de vidro. Com `onChange`, um toque no mapa reposiciona o marcador. */
 export function PlantMap({
@@ -16,6 +18,8 @@ export function PlantMap({
   onChange?: (coords: { latitude: number; longitude: number }) => void;
   height?: number;
 }) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   if (Platform.OS === 'web') return null;
   const editable = !!onChange;
   return (
@@ -23,6 +27,7 @@ export function PlantMap({
       <View style={[StyleSheet.absoluteFill, styles.clip]}>
         <Map
           {...interactiveProps}
+          mapStyle={mapStyleFor(colors.scheme)}
           dragPan={editable}
           touchZoom={editable}
           doubleTapZoom={editable}
@@ -40,8 +45,8 @@ export function PlantMap({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   frame: { padding: 4 },
   clip: { margin: 4, borderRadius: radius.lg - 4, overflow: 'hidden' },
-  marker: { width: 18, height: 18, borderRadius: 9, backgroundColor: brand.accentBright, borderWidth: 3, borderColor: '#08140D' },
+  marker: { width: 18, height: 18, borderRadius: 9, backgroundColor: colors.accentInk, borderWidth: 3, borderColor: colors.base },
 });

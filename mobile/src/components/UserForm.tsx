@@ -6,6 +6,7 @@ import { CoverHeader, SectionTitle } from './profile/ProfileView';
 import { api, roleLabel, type Nucleo, type Role, type User } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { brand, fonts, spacing } from '@/theme/tokens';
+import { useColors } from '@/theme/ThemeProvider';
 
 export interface UserFormData {
   name: string;
@@ -31,6 +32,7 @@ export function UserForm({
   canEditRole: boolean;
   onSubmit: (data: UserFormData) => Promise<void>;
 }) {
+  const colors = useColors();
   const { isGeneral, user: me } = useAuth();
   const [nucleos, setNucleos] = useState<Nucleo[]>([]);
   const [form, setForm] = useState<UserFormData>({
@@ -79,8 +81,8 @@ export function UserForm({
         image={<PhotoPicker uri={form.avatarUrl} onPick={set('avatarUrl')} placeholder="person" size={112} />}
         title={form.name.trim() || (initial ? 'Editar usuário' : 'Novo usuário')}
         meta={[
-          { icon: form.role !== 'MONITOR' ? 'ribbon' : 'leaf', color: brand.greenLight, text: roleLabel[form.role] },
-          ...(nucleoName ? [{ icon: 'location' as const, color: brand.accentBright, text: `Núcleo ${nucleoName}` }] : []),
+          { icon: form.role !== 'MONITOR' ? 'ribbon' : 'leaf', color: colors.vivid(brand.greenLight), text: roleLabel[form.role] },
+          ...(nucleoName ? [{ icon: 'location' as const, color: colors.accentInk, text: `Núcleo ${nucleoName}` }] : []),
         ]}
         about={form.email.trim() || (form.avatarUrl ? 'Toque na foto para trocar' : 'Toque no círculo para escolher uma foto')}
       />
@@ -127,7 +129,7 @@ export function UserForm({
         secureToggle
         placeholder={initial ? 'Deixe em branco para manter' : 'Mínimo de 6 caracteres'}
       />
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {error ? <Text style={[styles.error, { color: colors.vivid(brand.danger) }]}>{error}</Text> : null}
       <GlassButton title={submitLabel} onPress={submit} loading={saving} style={{ marginTop: spacing.sm }} />
     </View>
   );
@@ -135,5 +137,5 @@ export function UserForm({
 
 const styles = StyleSheet.create({
   wrap: { gap: spacing.md },
-  error: { color: brand.danger, fontFamily: fonts.medium, fontSize: 13, textAlign: 'center' },
+  error: { fontFamily: fonts.medium, fontSize: 13, textAlign: 'center' },
 });

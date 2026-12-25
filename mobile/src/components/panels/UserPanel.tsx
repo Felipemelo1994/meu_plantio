@@ -8,6 +8,7 @@ import { UserForm } from '@/components/UserForm';
 import { EmptyState, Loading } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { useColors } from '@/theme/ThemeProvider';
 import { useFocusQuery } from '@/lib/useAsync';
 import { brand, type as t } from '@/theme/tokens';
 
@@ -31,6 +32,7 @@ export function UserPanel({
   onDeleted?: () => void;
 }) {
   const { user: me, isCoordinator, refresh } = useAuth();
+  const colors = useColors();
   const { data: user, setData, loading, error } = useFocusQuery(() => api.user(userId), userId);
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -80,7 +82,7 @@ export function UserPanel({
               </>
             }
           >
-            {deleteError ? <Text style={[t.caption, { color: brand.danger }]}>{deleteError}</Text> : null}
+            {deleteError ? <Text style={[t.caption, { color: colors.vivid(brand.danger) }]}>{deleteError}</Text> : null}
           </GlassModal>
         ) : null
       }

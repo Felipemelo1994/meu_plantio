@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import Animated, { Easing, FadeIn, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { AppIcon, FERTILIZER_ICON, type AppIconName } from '@/components/AppIcon';
 import { PressableScale } from '@/components/glass';
@@ -8,8 +7,9 @@ import { HeroArt } from '@/components/sheet';
 import { Avatar } from '@/components/ui';
 import { api, roleLabel, type User, type UserStats } from '@/lib/api';
 import { useFocusQuery } from '@/lib/useAsync';
-import { brand, fonts, spacing } from '@/theme/tokens';
+import { brand, fonts, spacing, type Palette } from '@/theme/tokens';
 import { ArcGauge, GAUGE, TickDial, WaveGauge } from './Gauges';
+import { useColors, useStyles } from '@/theme/ThemeProvider';
 
 const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 const WEEKDAYS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
@@ -23,6 +23,7 @@ type Tab = 'stats' | 'data';
  * 8 semanas) e Dados pessoais. `footer` vai no fim dos dados (ex.: remover usuário).
  */
 export function ProfileView({ user, footer }: { user: User; footer?: ReactNode }) {
+  const styles = useStyles(makeStyles);
   const [tab, setTab] = useState<Tab>('stats');
   const { data: stats } = useFocusQuery(() => api.userStats(user.id), user.id);
   const joined = stats ? new Date(stats.joinedAt) : null;
@@ -75,6 +76,7 @@ export function CoverHeader({
   about?: string;
   action?: ReactNode;
 }) {
+  const styles = useStyles(makeStyles);
   return (
     <>
       {/* Capa com a imagem sobreposta à base */}
@@ -114,8 +116,9 @@ export function CoverHeader({
 
 /** Topo do perfil: foto, nome, núcleo, desde quando participa, cargo e e-mail (em linhas separadas, sem quebrar o e-mail). */
 export function ProfileHeader({ user, joined, action }: { user: User; joined?: Date | null; action?: ReactNode }) {
-  const meta: MetaItem[] = [{ icon: 'location', color: brand.accentBright, text: `Núcleo ${user.nucleo.name}` }];
-  if (joined) meta.push({ icon: 'calendar', color: brand.warning, text: `Desde ${MONTHS[joined.getMonth()]} ${joined.getFullYear()}` });
+  const colors = useColors();
+  const meta: MetaItem[] = [{ icon: 'location', color: colors.accentInk, text: `Núcleo ${user.nucleo.name}` }];
+  if (joined) meta.push({ icon: 'calendar', color: colors.vivid(brand.warning), text: `Desde ${MONTHS[joined.getMonth()]} ${joined.getFullYear()}` });
   return (
     <CoverHeader
       image={<Avatar name={user.name} uri={user.avatarUrl} size={112} />}
@@ -129,6 +132,7 @@ export function ProfileHeader({ user, joined, action }: { user: User; joined?: D
 
 /** Três medidores (plantadas, adubadas, em dia) e a atividade das últimas semanas. */
 function Stats({ stats }: { stats?: UserStats | null }) {
+  const styles = useStyles(makeStyles);
   const s = stats;
   const upToDate = s && s.active ? s.upToDate / s.active : 0;
   const weeks = s?.weeks ?? [];
@@ -185,20 +189,23 @@ function Stats({ stats }: { stats?: UserStats | null }) {
 
 /** Dados pessoais no mesmo estilo das estatísticas: blocos escuros com ícone colorido, rótulo e valor. */
 export function SectionTitle({ children }: { children: ReactNode }) {
+  const styles = useStyles(makeStyles);
   return <Text style={styles.sectionTitle}>{children}</Text>;
 }
 
 function PersonalData({ user, joined }: { user: User; joined: Date | null }) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   const coordinator = user.role !== 'MONITOR';
   return (
     <>
       <SectionTitle>Informações pessoais</SectionTitle>
       <View style={styles.infoList}>
-        <InfoTile icon="person" color={brand.accentBright} label="Nome" value={user.name} />
+        <InfoTile icon="person" color={colors.accentInk} label="Nome" value={user.name} />
         <InfoTile icon="mail" color={brand.sage} label="E-mail" value={user.email} />
         <View style={styles.cards}>
           <InfoTile icon={coordinator ? 'ribbon' : 'leaf'} color={brand.greenLight} label="Cargo" value={roleLabel[user.role]} half />
-          <InfoTile icon="location" color={brand.accentBright} label="Núcleo" value={user.nucleo.name} half />
+          <InfoTile icon="location" color={colors.accentInk} label="Núcleo" value={user.nucleo.name} half />
         </View>
         <InfoTile
           icon="calendar"
@@ -232,6 +239,8 @@ export function InfoTile({
   onPress?: () => void;
   danger?: boolean;
 }) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   const content = (
     <View style={[styles.infoTile, half && styles.flex]}>
       <View style={[styles.infoIcon, { backgroundColor: `${color}22` }]}>
@@ -239,11 +248,11 @@ export function InfoTile({
       </View>
       <View style={styles.flex}>
         <Text style={styles.miniLabel}>{label}</Text>
-        <Text style={[styles.infoValue, danger && { color: brand.danger }]} numberOfLines={2}>
+        <Text style={[styles.infoValue, danger && { color: colors.vivid(brand.danger) }]} numberOfLines={2}>
           {value}
         </Text>
       </View>
-      {onPress ? <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.45)" /> : null}
+      {onPress ? <AppIcon name="chevron-forward" size={18} color={colors.ink(0.45)} /> : null}
     </View>
   );
   if (!onPress) return content;
@@ -255,11 +264,13 @@ export function InfoTile({
 }
 
 export function GaugeItem({ icon, label, children }: { icon: AppIconName; label: string; children: ReactNode }) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   return (
     <View style={styles.gaugeItem}>
       {children}
       <View style={styles.gaugeLabel}>
-        <AppIcon name={icon} size={16} color="rgba(255,255,255,0.75)" />
+        <AppIcon name={icon} size={16} color={colors.ink(0.75)} />
         <Text style={styles.gaugeText}>{label}</Text>
       </View>
     </View>
@@ -267,6 +278,7 @@ export function GaugeItem({ icon, label, children }: { icon: AppIconName; label:
 }
 
 export function MiniCard({ label, value }: { label: string; value: string }) {
+  const styles = useStyles(makeStyles);
   return (
     <View style={styles.mini}>
       <Text style={styles.miniLabel}>{label}</Text>
@@ -279,13 +291,15 @@ export function MiniCard({ label, value }: { label: string; value: string }) {
 }
 
 function HeatRow({ icon, color, values, max }: { icon: AppIconName; color: string; values: number[]; max: number }) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   return (
     <View style={styles.heatRow}>
       <AppIcon name={icon} size={15} color={`rgb(${color})`} />
       {values.map((v, i) => (
         <View
           key={i}
-          style={[styles.cell, { backgroundColor: v ? `rgba(${color},${0.35 + 0.65 * (v / max)})` : 'rgba(255,255,255,0.07)' }]}
+          style={[styles.cell, { backgroundColor: v ? `rgba(${color},${0.35 + 0.65 * (v / max)})` : colors.ink(0.07) }]}
         />
       ))}
     </View>
@@ -294,6 +308,7 @@ function HeatRow({ icon, color, values, max }: { icon: AppIconName; color: strin
 
 /** Abas em pílula com um destaque que desliza até a escolhida. */
 export function Segmented<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: [T, string][] }) {
+  const styles = useStyles(makeStyles);
   const [width, setWidth] = useState(0);
   const index = Math.max(
     0,
@@ -325,7 +340,7 @@ export function Segmented<T extends string>({ value, onChange, options }: { valu
 }
 
 const RING = 128;
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   header: { alignItems: 'center' },
   cover: { alignSelf: 'stretch', height: 150, borderRadius: 28, overflow: 'hidden' },
   ring: {
@@ -335,24 +350,24 @@ const styles = StyleSheet.create({
     marginTop: -RING / 2,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#0B1A11',
+    backgroundColor: colors.base,
     borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.35)',
+    borderColor: colors.ink(0.35),
   },
   identity: { alignItems: 'center', gap: spacing.sm, marginTop: -spacing.sm },
-  name: { color: '#fff', fontFamily: fonts.semibold, fontSize: 26, lineHeight: 34, textAlign: 'center' },
+  name: { color: colors.text, fontFamily: fonts.semibold, fontSize: 26, lineHeight: 34, textAlign: 'center' },
   meta: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: spacing.lg, rowGap: 4 },
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '100%' },
-  metaText: { color: 'rgba(255,255,255,0.85)', fontFamily: fonts.medium, fontSize: 13, flexShrink: 1 },
-  about: { color: 'rgba(255,255,255,0.6)', fontFamily: fonts.regular, fontSize: 13, lineHeight: 19, textAlign: 'center' },
+  metaText: { color: colors.ink(0.85), fontFamily: fonts.medium, fontSize: 13, flexShrink: 1 },
+  about: { color: colors.ink(0.6), fontFamily: fonts.regular, fontSize: 13, lineHeight: 19, textAlign: 'center' },
   segmented: {
     height: 48,
     borderRadius: 24,
     padding: 4,
     flexDirection: 'row',
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: colors.ink(0.06),
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.14)',
+    borderColor: colors.ink(0.14),
   },
   thumb: {
     position: 'absolute',
@@ -360,21 +375,21 @@ const styles = StyleSheet.create({
     bottom: 4,
     left: 4,
     borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.13)',
+    backgroundColor: colors.ink(0.13),
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
+    borderColor: colors.ink(0.16),
   },
   segment: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  segmentText: { color: 'rgba(255,255,255,0.6)', fontFamily: fonts.medium, fontSize: 14 },
-  segmentActive: { color: '#fff', fontFamily: fonts.semibold },
+  segmentText: { color: colors.ink(0.6), fontFamily: fonts.medium, fontSize: 14 },
+  segmentActive: { color: colors.text, fontFamily: fonts.semibold },
   section: { gap: spacing.lg },
   gauges: { flexDirection: 'row', justifyContent: 'space-between' },
   gaugeItem: { width: GAUGE, alignItems: 'center', gap: spacing.sm },
   gaugeLabel: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  gaugeText: { color: 'rgba(255,255,255,0.8)', fontFamily: fonts.medium, fontSize: 13 },
-  note: { color: 'rgba(255,255,255,0.5)', fontFamily: fonts.regular, fontSize: 12, textAlign: 'center', marginTop: -spacing.sm },
-  divider: { height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(255,255,255,0.14)' },
-  sectionTitle: { color: '#fff', fontFamily: fonts.semibold, fontSize: 18, lineHeight: 24, marginBottom: -spacing.xs },
+  gaugeText: { color: colors.ink(0.8), fontFamily: fonts.medium, fontSize: 13 },
+  note: { color: colors.ink(0.5), fontFamily: fonts.regular, fontSize: 12, textAlign: 'center', marginTop: -spacing.sm },
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.ink(0.14) },
+  sectionTitle: { color: colors.text, fontFamily: fonts.semibold, fontSize: 18, lineHeight: 24, marginBottom: -spacing.xs },
   cards: { flexDirection: 'row', gap: spacing.sm },
   mini: {
     flex: 1,
@@ -382,12 +397,12 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     gap: 4,
     borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: colors.pane,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.12)',
+    borderColor: colors.paneRim,
   },
-  miniLabel: { color: 'rgba(255,255,255,0.55)', fontFamily: fonts.medium, fontSize: 11 },
-  miniValue: { color: '#fff', fontFamily: fonts.semibold, fontSize: 14, lineHeight: 19 },
+  miniLabel: { color: colors.ink(0.55), fontFamily: fonts.medium, fontSize: 11 },
+  miniValue: { color: colors.text, fontFamily: fonts.semibold, fontSize: 14, lineHeight: 19 },
   miniBig: { fontSize: 24, lineHeight: 30 },
   flex: { flex: 1 },
   infoList: { gap: spacing.sm },
@@ -397,24 +412,24 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     padding: spacing.md,
     borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: colors.pane,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.12)',
+    borderColor: colors.paneRim,
   },
   infoIcon: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
-  infoValue: { color: '#fff', fontFamily: fonts.semibold, fontSize: 15, lineHeight: 21 },
+  infoValue: { color: colors.text, fontFamily: fonts.semibold, fontSize: 15, lineHeight: 21 },
   heat: {
     padding: spacing.md,
     gap: 6,
     borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.04)',
+    backgroundColor: colors.pane,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: colors.ink(0.1),
   },
   heatRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   cell: { flex: 1, height: 24, borderRadius: 8 },
   heatFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4, paddingLeft: 20 },
-  heatCaption: { color: 'rgba(255,255,255,0.45)', fontFamily: fonts.regular, fontSize: 10 },
+  heatCaption: { color: colors.ink(0.45), fontFamily: fonts.regular, fontSize: 10 },
   legend: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   legendDot: { width: 6, height: 6, borderRadius: 3, marginLeft: 4 },
 });

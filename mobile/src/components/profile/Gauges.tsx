@@ -10,7 +10,8 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Stop } from 'react-native-svg';
-import { brand, fonts } from '@/theme/tokens';
+import { brand, fonts, type Palette } from '@/theme/tokens';
+import { useColors, useStyles } from '@/theme/ThemeProvider';
 
 /** Tamanho dos três medidores do perfil. */
 export const GAUGE = 104;
@@ -19,6 +20,7 @@ const clamp = (n: number) => (Number.isFinite(n) ? Math.min(Math.max(n, 0), 1) :
 
 /** Número no meio do medidor, com uma unidade menor ao lado (ex.: "48%"). */
 function Value({ value, unit }: { value: string; unit?: string }) {
+  const styles = useStyles(makeStyles);
   return (
     <Text style={styles.value} numberOfLines={1} adjustsFontSizeToFit>
       {value}
@@ -34,6 +36,8 @@ const TICKS = 44;
  * No perfil: plantas do usuário em relação às do núcleo.
  */
 export function TickDial({ value, unit, fraction }: { value: string; unit?: string; fraction: number }) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   const lit = Math.round(clamp(fraction) * TICKS);
   const c = GAUGE / 2;
   const appear = useSharedValue(0);
@@ -57,7 +61,7 @@ export function TickDial({ value, unit, fraction }: { value: string; unit?: stri
                 y1={c + Math.sin(a) * (c - 2)}
                 x2={c + Math.cos(a) * (c - (on ? 13 : 10))}
                 y2={c + Math.sin(a) * (c - (on ? 13 : 10))}
-                stroke={on ? brand.accentBright : 'rgba(255,255,255,0.16)'}
+                stroke={on ? colors.accentInk : colors.ink(0.16)}
                 strokeOpacity={on ? 0.45 + 0.55 * (i / Math.max(lit, 1)) : 1}
                 strokeWidth={2.4}
                 strokeLinecap="round"
@@ -76,6 +80,7 @@ export function TickDial({ value, unit, fraction }: { value: string; unit?: stri
  * No perfil: das plantas do usuário, quantas ele adubou.
  */
 export function WaveGauge({ value, unit, fraction }: { value: string; unit?: string; fraction: number }) {
+  const styles = useStyles(makeStyles);
   const level = useSharedValue(0);
   const drift = useSharedValue(0);
   useEffect(() => {
@@ -121,6 +126,8 @@ const ARC_DEG = 300;
  * No perfil: plantas do usuário com o adubamento em dia.
  */
 export function ArcGauge({ value, unit, fraction }: { value: string; unit?: string; fraction: number }) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   const stroke = 8;
   const r = GAUGE / 2 - stroke / 2 - 2;
   const circ = 2 * Math.PI * r;
@@ -140,14 +147,14 @@ export function ArcGauge({ value, unit, fraction }: { value: string; unit?: stri
           <LinearGradient id="arc" x1="0" y1="1" x2="1" y2="0">
             <Stop offset="0" stopColor={brand.accentDeep} />
             <Stop offset="0.6" stopColor={brand.accent} />
-            <Stop offset="1" stopColor={brand.accentBright} />
+            <Stop offset="1" stopColor={colors.accentInk} />
           </LinearGradient>
         </Defs>
         <Circle
           cx={GAUGE / 2}
           cy={GAUGE / 2}
           r={r}
-          stroke="rgba(255,255,255,0.1)"
+          stroke={colors.ink(0.1)}
           strokeWidth={stroke}
           strokeLinecap="round"
           strokeDasharray={`${arc} ${circ}`}
@@ -174,26 +181,26 @@ export function ArcGauge({ value, unit, fraction }: { value: string; unit?: stri
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   gauge: { width: GAUGE, height: GAUGE, alignItems: 'center', justifyContent: 'center' },
   value: {
     maxWidth: GAUGE - 28,
-    color: '#fff',
+    color: colors.text,
     fontFamily: fonts.semibold,
     fontSize: 30,
     lineHeight: 38,
-    textShadowColor: 'rgba(0,0,0,0.6)',
+    textShadowColor: colors.textShadow,
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 6,
   },
-  unit: { fontFamily: fonts.medium, fontSize: 15, color: 'rgba(255,255,255,0.6)' },
+  unit: { fontFamily: fonts.medium, fontSize: 15, color: colors.ink(0.6) },
   waveCircle: {
     ...StyleSheet.absoluteFill,
     borderRadius: GAUGE / 2,
     overflow: 'hidden',
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: colors.ink(0.05),
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
+    borderColor: colors.ink(0.12),
   },
   wave: { position: 'absolute', left: 0, top: 0 },
 });

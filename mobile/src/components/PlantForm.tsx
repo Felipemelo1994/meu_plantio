@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { AppIcon } from './AppIcon';
 import { DateField, GlassButton, GlassInput, GlassModal, GlassSelect } from './glass';
 import { LocationField } from './LocationField';
@@ -91,7 +90,7 @@ export function PlantForm({
         image={<PhotoPicker uri={photo} onPick={setPhoto} size={112} />}
         title={species.trim() || (isEdit ? 'Editar planta' : 'Nova planta')}
         meta={[
-          { icon: 'calendar', color: brand.warning, text: `Plantada em ${formatDate(plantedAt.toISOString())}` },
+          { icon: 'calendar', color: colors.vivid(brand.warning), text: `Plantada em ${formatDate(plantedAt.toISOString())}` },
           // Na edição, o status atual da planta; ao adicionar, o escolhido no formulário
           initial
             ? {
@@ -123,7 +122,7 @@ export function PlantForm({
           <View style={styles.labelRow}>
             <SectionTitle>Adubamento</SectionTitle>
             <Pressable onPress={() => setHelpOpen(true)} hitSlop={10} accessibilityLabel="O que é o status de adubamento?">
-              <Ionicons name="help-circle-outline" size={22} color={brand.green} />
+              <AppIcon name="help-circle-outline" size={22} color={brand.green} />
             </Pressable>
           </View>
           <GlassSelect<Fert>
@@ -159,7 +158,7 @@ export function PlantForm({
         }}
       />
 
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {error ? <Text style={[styles.error, { color: colors.vivid(brand.danger) }]}>{error}</Text> : null}
       <GlassButton title={submitLabel} onPress={submit} loading={saving} style={{ marginTop: spacing.sm }} />
 
       <GlassModal
@@ -167,7 +166,7 @@ export function PlantForm({
         onClose={() => setHelpOpen(false)}
         title="Status de adubamento"
         icon="help-circle"
-        iconColor={brand.accentBright}
+        iconColor={colors.accentInk}
         actions={<GlassButton style={{ flex: 1 }} title="Fechar" onPress={() => setHelpOpen(false)} />}
       >
         <Text style={[t.body, { color: colors.textSecondary }]}>
@@ -188,6 +187,6 @@ export function PlantForm({
 const styles = StyleSheet.create({
   wrap: { gap: spacing.md },
   labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  error: { color: brand.danger, fontFamily: fonts.medium, fontSize: 13, textAlign: 'center' },
+  error: { fontFamily: fonts.medium, fontSize: 13, textAlign: 'center' },
   legend: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
 });

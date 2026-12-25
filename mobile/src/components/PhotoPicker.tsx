@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { Ionicons } from '@expo/vector-icons';
-import { AppIcon } from './AppIcon';
+import { AppIcon, type AppIconName } from './AppIcon';
 import { GlassButton, GlassLayer, GlassModal, GlassSurface } from './glass';
 import { brand, spacing } from '@/theme/tokens';
+import { useColors } from '@/theme/ThemeProvider';
 
 /** Foto circular com lápis e o modal "Escolher imagem" (Abrir galeria / Abrir câmera). */
 export function PhotoPicker({
@@ -16,8 +16,9 @@ export function PhotoPicker({
   uri?: string | null;
   onPick: (localUri: string) => void;
   size?: number;
-  placeholder?: keyof typeof Ionicons.glyphMap;
+  placeholder?: AppIconName;
 }) {
+  const colors = useColors();
   const [open, setOpen] = useState(false);
 
   const pick = async (source: 'camera' | 'library') => {
@@ -43,7 +44,7 @@ export function PhotoPicker({
         </GlassSurface>
         <View style={styles.pencil}>
           <GlassLayer radius={18} tone="accent" />
-          <Ionicons name="pencil" size={16} color="#fff" />
+          <AppIcon name="pencil" size={16} color={colors.onAccent} />
         </View>
       </Pressable>
       <GlassModal
@@ -59,13 +60,13 @@ export function PhotoPicker({
             style={styles.flex}
             variant="secondary"
             title="Abrir galeria"
-            icon={<Ionicons name="images" size={18} color={brand.green} />}
+            icon={<AppIcon name="images" size={18} color={brand.green} />}
             onPress={() => pick('library')}
           />
           <GlassButton
             style={styles.flex}
             title="Abrir câmera"
-            icon={<Ionicons name="camera" size={18} color="#fff" />}
+            icon={<AppIcon name="camera" size={18} color={colors.onAccent} />}
             onPress={() => pick('camera')}
           />
         </View>

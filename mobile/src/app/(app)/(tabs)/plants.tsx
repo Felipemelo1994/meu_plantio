@@ -1,17 +1,18 @@
 import { useState } from 'react';
 import { FlatList, Image, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import { AppIcon } from '@/components/AppIcon';
 import { AmbientBackground, GlassButton, GlassHeader, GlassInput, TAB_BAR_SPACE } from '@/components/glass';
 import { EmptyState, ListRow, Loading, StatusBadge } from '@/components/ui';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { useFocusQuery } from '@/lib/useAsync';
-import { useTheme } from '@/theme/ThemeProvider';
-import { brand, spacing } from '@/theme/tokens';
+import { useTheme, useStyles } from '@/theme/ThemeProvider';
+import { brand, spacing, type Palette } from '@/theme/tokens';
 
 /** Gerenciar Plantio (V2.0 "Android Small - 2"): lista com foto, nome, status e data. */
 export default function PlantsScreen() {
+  const styles = useStyles(makeStyles);
   const { colors } = useTheme();
   const [q, setQ] = useState('');
   const { data, loading, refreshing, reload, error } = useFocusQuery(() => api.plants(q), q);
@@ -21,7 +22,7 @@ export default function PlantsScreen() {
       <GlassHeader
         title="Gerenciar Plantio"
         back={false}
-        right={<Ionicons name="add-circle" size={30} color={brand.green} onPress={() => router.push('/plant/new')} accessibilityLabel="Adicionar planta" />}
+        right={<AppIcon name="add-circle" size={30} color={brand.green} onPress={() => router.push('/plant/new')} accessibilityLabel="Adicionar planta" />}
       />
       <View style={styles.search}>
         <GlassInput
@@ -30,7 +31,7 @@ export default function PlantsScreen() {
           value={q}
           onChangeText={setQ}
           returnKeyType="search"
-          trailing={<Ionicons name="search" size={20} color={colors.textMuted} style={{ marginRight: 8 }} />}
+          trailing={<AppIcon name="search" size={20} color={colors.textMuted} style={{ marginRight: 8 }} />}
         />
       </View>
       {loading ? (
@@ -61,7 +62,7 @@ export default function PlantsScreen() {
                   <Image source={{ uri: item.photoUrl }} style={styles.thumb} />
                 ) : (
                   <View style={[styles.thumb, styles.thumbEmpty]}>
-                    <Ionicons name="leaf" size={20} color={brand.green} />
+                    <AppIcon name="leaf" size={20} color={brand.green} />
                   </View>
                 )
               }
@@ -79,11 +80,11 @@ export default function PlantsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   search: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
   list: { paddingHorizontal: spacing.lg, gap: spacing.sm, paddingTop: spacing.xs },
   thumb: { width: 42, height: 42, borderRadius: 21 },
-  thumbEmpty: { backgroundColor: 'rgba(255,255,255,0.85)', alignItems: 'center', justifyContent: 'center' },
+  thumbEmpty: { backgroundColor: colors.ink(0.85), alignItems: 'center', justifyContent: 'center' },
   trailing: { alignItems: 'flex-end', gap: 4 },
   date: { fontSize: 11 },
 });

@@ -1,9 +1,11 @@
 import Svg, { Path } from 'react-native-svg';
 import { stateByUf } from '@/lib/brStates';
-import { brand } from '@/theme/tokens';
+import { useColors } from '@/theme/ThemeProvider';
 
 /** Contorno dos estados (UFs) de uma região, juntos na mesma escala, como no cartão de cada região. */
-export function StateShape({ ufs, size = 52, color = brand.accentBright }: { ufs: string[]; size?: number; color?: string }) {
+export function StateShape({ ufs, size = 52, color: colorProp }: { ufs: string[]; size?: number; color?: string }) {
+  const colors = useColors();
+  const color = colorProp ?? colors.accentInk;
   const states = ufs.map(stateByUf).filter((s) => !!s);
   if (!states.length) return null;
   const pts = states.flatMap((s) => s.rings.flat());

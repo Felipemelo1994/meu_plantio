@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { AppIcon, type AppIconName } from '../AppIcon';
 import { GlassLayer } from '../glass/GlassLayer';
-import { brand, fonts, spacing } from '@/theme/tokens';
+import { brand, fonts, spacing, type Palette } from '@/theme/tokens';
+import { useColors, useStyles } from '@/theme/ThemeProvider';
 
 export interface SideTile {
   /** Ícone no alto (opcional). */
@@ -18,6 +18,7 @@ export interface SideTile {
  * e um selo (avatar) sobreposto à base da imagem.
  */
 export function DetailStack({ center, left, right, badge }: { center: ReactNode; left?: SideTile; right?: SideTile; badge?: ReactNode }) {
+  const styles = useStyles(makeStyles);
   return (
     <View style={styles.stack}>
       {left ? <Tile tile={left} style={styles.left} /> : null}
@@ -29,10 +30,12 @@ export function DetailStack({ center, left, right, badge }: { center: ReactNode;
 }
 
 function Tile({ tile, style }: { tile: SideTile; style: object }) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   return (
     <View style={[styles.tile, style]}>
       <GlassLayer radius={24} tone="regular" />
-      {tile.icon ? <AppIcon name={tile.icon} size={18} color={brand.accentBright} /> : null}
+      {tile.icon ? <AppIcon name={tile.icon} size={18} color={colors.accentInk} /> : null}
       {tile.caption ? <Text style={styles.caption}>{tile.caption}</Text> : null}
       {/* Números ficam grandes; palavras (ex.: "Coord.", "Jardim") usam um tamanho menor para caber inteiras */}
       <Text style={[styles.value, tile.value.length > 3 && styles.valueWord]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
@@ -55,10 +58,11 @@ export function DetailTitle({
   chips,
 }: {
   title: string;
-  seal?: { icon: keyof typeof Ionicons.glyphMap; color: string; label: string };
+  seal?: { icon: AppIconName; color: string; label: string };
   line?: string;
   chips?: ReactNode;
 }) {
+  const styles = useStyles(makeStyles);
   return (
     <View style={styles.titleBlock}>
       <View style={styles.titleRow}>
@@ -80,7 +84,7 @@ export function DetailTitle({
 /** Tamanho da imagem central do `DetailStack`. */
 export const DETAIL_IMAGE = 160;
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   stack: { height: 196, alignItems: 'center', paddingTop: spacing.xs },
   /*
    * Cartões ao lado da imagem (170 de largura, de -85 a +85 do centro): cada um entra 17 por baixo dela.
@@ -98,26 +102,26 @@ const styles = StyleSheet.create({
   },
   left: { left: '50%', marginLeft: -180, transform: [{ rotate: '-9deg' }], paddingLeft: 8, paddingRight: 25 },
   right: { left: '50%', marginLeft: 68, transform: [{ rotate: '9deg' }], paddingLeft: 25, paddingRight: 8 },
-  caption: { color: brand.sage, fontFamily: fonts.medium, fontSize: 11, lineHeight: 15, textAlign: 'center' },
-  value: { color: '#fff', fontFamily: fonts.semibold, fontSize: 26, lineHeight: 32, textAlign: 'center', alignSelf: 'stretch' },
+  caption: { color: colors.vivid(brand.sage), fontFamily: fonts.medium, fontSize: 11, lineHeight: 15, textAlign: 'center' },
+  value: { color: colors.text, fontFamily: fonts.semibold, fontSize: 26, lineHeight: 32, textAlign: 'center', alignSelf: 'stretch' },
   valueWord: { fontSize: 18, lineHeight: 26 },
   frame: {
     padding: 4,
     borderRadius: 36,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: colors.ink(0.08),
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
+    borderColor: colors.ink(0.16),
     shadowColor: '#000',
     shadowOpacity: 0.5,
     shadowRadius: 18,
     shadowOffset: { width: 0, height: 10 },
     elevation: 12,
   },
-  badge: { position: 'absolute', top: 146, padding: 3, borderRadius: 26, backgroundColor: '#0B1A11', elevation: 14 },
+  badge: { position: 'absolute', top: 146, padding: 3, borderRadius: 26, backgroundColor: colors.base, elevation: 14 },
   titleBlock: { alignItems: 'center', gap: spacing.xs },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.lg },
-  title: { color: '#fff', fontFamily: fonts.semibold, fontSize: 24, lineHeight: 32, textAlign: 'center', flexShrink: 1 },
+  title: { color: colors.text, fontFamily: fonts.semibold, fontSize: 24, lineHeight: 32, textAlign: 'center', flexShrink: 1 },
   seal: { width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  line: { color: '#8E8E93', fontFamily: fonts.regular, fontSize: 13, lineHeight: 19, textAlign: 'center', paddingHorizontal: spacing.md },
+  line: { color: colors.textMuted, fontFamily: fonts.regular, fontSize: 13, lineHeight: 19, textAlign: 'center', paddingHorizontal: spacing.md },
   chips: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: spacing.sm, marginTop: spacing.sm },
 });

@@ -4,12 +4,13 @@ import { GlassButton, GlassModal } from '@/components/glass';
 import { MapSheet } from '@/components/MapSheet';
 import { InfoTile, ProfileHeader, SectionTitle } from '@/components/profile/ProfileView';
 import { SheetChip } from '@/components/sheet';
+import { ThemePicker } from '@/components/ThemePicker';
 import { Stepper } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useFocusQuery } from '@/lib/useAsync';
-import { useTheme } from '@/theme/ThemeProvider';
-import { brand, fonts, spacing, type as t } from '@/theme/tokens';
+import { useTheme, useStyles } from '@/theme/ThemeProvider';
+import { brand, fonts, spacing, type as t, type Palette } from '@/theme/tokens';
 
 type ModalKind = 'period' | 'bug' | 'logout' | null;
 
@@ -31,6 +32,7 @@ export function SettingsPanel({
   /** Abre "Regiões e núcleos" (só coordenadores). */
   onRegions: () => void;
 }) {
+  const styles = useStyles(makeStyles);
   const { signOut, user, isCoordinator, isGeneral } = useAuth();
   const { colors } = useTheme();
   const [modal, setModal] = useState<ModalKind>(null);
@@ -165,6 +167,11 @@ export function SettingsPanel({
       ) : null}
 
       <View style={styles.section}>
+        <SectionTitle>Aparência</SectionTitle>
+        <ThemePicker />
+      </View>
+
+      <View style={styles.section}>
         <SectionTitle>Plantio</SectionTitle>
         <InfoTile
           icon="calendar"
@@ -176,7 +183,7 @@ export function SettingsPanel({
         {isCoordinator ? (
           <InfoTile
             icon="map"
-            color={brand.accentBright}
+            color={colors.accentInk}
             label="Regiões e núcleos"
             value={isGeneral ? 'Criar e editar regiões e núcleos' : `Núcleos da ${user?.nucleo.region?.label ?? 'sua região'}`}
             onPress={onRegions}
@@ -203,7 +210,7 @@ export function SettingsPanel({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   flex: { flex: 1 },
   section: { gap: spacing.sm },
   center: { alignItems: 'center' },
@@ -212,12 +219,12 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     minHeight: 140,
     borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: colors.ink(0.06),
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
+    borderColor: colors.ink(0.14),
   },
   label: { fontFamily: fonts.medium, fontSize: 10 },
   textInput: { fontFamily: fonts.regular, fontSize: 14, flex: 1, textAlignVertical: 'top', minHeight: 100, paddingHorizontal: 0 },
-  err: { color: brand.danger, fontFamily: fonts.medium, fontSize: 13 },
-  ok: { color: brand.accent, fontFamily: fonts.medium, fontSize: 13 },
+  err: { color: colors.vivid(brand.danger), fontFamily: fonts.medium, fontSize: 13 },
+  ok: { color: colors.vivid(brand.accent), fontFamily: fonts.medium, fontSize: 13 },
 });

@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { AppIcon } from '../AppIcon';
+import { AppIcon, type AppIconName } from '../AppIcon';
 import { LeafStamp } from '../LeafStamp';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
@@ -26,7 +25,7 @@ const BLOBS = [
  * Arte do topo nas telas sem mapa: verde profundo com brilhos difusos e folhas apagadas ao fundo,
  * mais um ícone grande e translúcido (o "assunto" da tela).
  */
-export function HeroArt({ icon }: { icon?: keyof typeof Ionicons.glyphMap }) {
+export function HeroArt({ icon }: { icon?: AppIconName }) {
   const [size, setSize] = useState({ w: 400, h: 400 });
   const { w, h } = size;
   return (

@@ -84,7 +84,7 @@ export default function RegisterScreen() {
               renderField={({ selectedLabel, open }) => (
                 <AuthPressField
                   label="Núcleo"
-                  icon="business-outline"
+                  icon="nucleo"
                   value={selectedLabel}
                   placeholder="Selecione seu núcleo"
                   onPress={open}

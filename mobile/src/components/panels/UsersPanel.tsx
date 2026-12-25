@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { AppIcon } from '@/components/AppIcon';
 import { PressableScale } from '@/components/glass';
 import { MapSheet } from '@/components/MapSheet';
 import { MiniCard, SectionTitle } from '@/components/profile/ProfileView';
@@ -9,8 +9,8 @@ import { Avatar, EmptyState, Loading } from '@/components/ui';
 import { api, roleLabel, type User } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useFocusQuery } from '@/lib/useAsync';
-import { useTheme } from '@/theme/ThemeProvider';
-import { brand, fonts, spacing } from '@/theme/tokens';
+import { useTheme, useColors, useStyles } from '@/theme/ThemeProvider';
+import { brand, fonts, spacing, type Palette } from '@/theme/tokens';
 
 const FACES = 5;
 
@@ -31,6 +31,7 @@ export function UsersPanel({
   onOpen: (id: string) => void;
   onNew: () => void;
 }) {
+  const styles = useStyles(makeStyles);
   const { colors } = useTheme();
   const { isCoordinator, user } = useAuth();
   const [q, setQ] = useState('');
@@ -71,7 +72,7 @@ export function UsersPanel({
       <View style={styles.identity}>
         <Text style={styles.title}>{data ? `${people.length} ${people.length === 1 ? 'pessoa' : 'pessoas'}` : 'Usuários'}</Text>
         <View style={styles.metaItem}>
-          <Ionicons name="location" size={15} color={brand.accentBright} />
+          <AppIcon name={isCoordinator && user?.nucleo.region ? 'location' : 'nucleo'} size={15} color={colors.accentInk} />
           <Text style={styles.metaText} numberOfLines={1}>
             {isCoordinator && user?.nucleo.region
               ? `${user.nucleo.region.label} · ${user.nucleo.region.name}`
@@ -89,7 +90,7 @@ export function UsersPanel({
 
       {/* Busca */}
       <View style={styles.search}>
-        <Ionicons name="search" size={18} color={colors.textMuted} />
+        <AppIcon name="search" size={18} color={colors.textMuted} />
         <TextInput
           value={q}
           onChangeText={setQ}
@@ -104,7 +105,7 @@ export function UsersPanel({
         />
         {q ? (
           <Pressable onPress={() => setQ('')} hitSlop={10} accessibilityRole="button" accessibilityLabel="Limpar busca">
-            <Ionicons name="close-circle" size={18} color={colors.textMuted} />
+            <AppIcon name="close-circle" size={18} color={colors.textMuted} />
           </Pressable>
         ) : null}
       </View>
@@ -124,6 +125,8 @@ export function UsersPanel({
 }
 
 function Group({ title, people, onOpen }: { title: string; people: User[]; onOpen: (id: string) => void }) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   if (!people.length) return null;
   return (
     <View style={styles.group}>
@@ -146,7 +149,7 @@ function Group({ title, people, onOpen }: { title: string; people: User[]; onOpe
                 {roleLabel[p.role]} · {p.nucleo.name}
               </Text>
             </View>
-            <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.45)" />
+            <AppIcon name="chevron-forward" size={18} color={colors.ink(0.45)} />
           </View>
         </PressableScale>
       ))}
@@ -154,29 +157,30 @@ function Group({ title, people, onOpen }: { title: string; people: User[]; onOpe
   );
 }
 
-const TILE = {
-  borderRadius: 18,
-  backgroundColor: 'rgba(255,255,255,0.06)',
-  borderWidth: StyleSheet.hairlineWidth,
-  borderColor: 'rgba(255,255,255,0.12)',
-} as const;
+const tile = (colors: Palette) =>
+  ({
+    borderRadius: 18,
+    backgroundColor: colors.pane,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.paneRim,
+  }) as const;
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   flex: { flex: 1 },
   header: { alignItems: 'center' },
   cover: { alignSelf: 'stretch', height: 130, borderRadius: 28, overflow: 'hidden' },
   faces: { flexDirection: 'row', marginTop: -36 },
-  face: { borderRadius: 34, borderWidth: 3, borderColor: '#0B1A11' },
-  more: { width: 66, height: 66, marginLeft: -18, alignItems: 'center', justifyContent: 'center', backgroundColor: '#1A2A20' },
-  moreText: { color: '#fff', fontFamily: fonts.semibold, fontSize: 16 },
+  face: { borderRadius: 34, borderWidth: 3, borderColor: colors.base },
+  more: { width: 66, height: 66, marginLeft: -18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.base },
+  moreText: { color: colors.text, fontFamily: fonts.semibold, fontSize: 16 },
   identity: { alignItems: 'center', gap: spacing.sm, marginTop: -spacing.sm },
-  title: { color: '#fff', fontFamily: fonts.semibold, fontSize: 26, lineHeight: 34 },
+  title: { color: colors.text, fontFamily: fonts.semibold, fontSize: 26, lineHeight: 34 },
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '100%' },
-  metaText: { color: 'rgba(255,255,255,0.85)', fontFamily: fonts.medium, fontSize: 13, flexShrink: 1 },
-  about: { color: 'rgba(255,255,255,0.6)', fontFamily: fonts.regular, fontSize: 13, lineHeight: 19, textAlign: 'center' },
+  metaText: { color: colors.ink(0.85), fontFamily: fonts.medium, fontSize: 13, flexShrink: 1 },
+  about: { color: colors.ink(0.6), fontFamily: fonts.regular, fontSize: 13, lineHeight: 19, textAlign: 'center' },
   cards: { flexDirection: 'row', gap: spacing.sm },
   search: {
-    ...TILE,
+    ...tile(colors),
     height: 50,
     borderRadius: 25,
     flexDirection: 'row',
@@ -184,9 +188,9 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     paddingHorizontal: spacing.md,
   },
-  searchInput: { flex: 1, color: '#fff', fontFamily: fonts.regular, fontSize: 15, paddingVertical: 0 },
+  searchInput: { flex: 1, color: colors.text, fontFamily: fonts.regular, fontSize: 15, paddingVertical: 0 },
   group: { gap: spacing.sm },
-  tile: { ...TILE, flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md },
-  name: { color: '#fff', fontFamily: fonts.semibold, fontSize: 15, lineHeight: 21 },
-  sub: { color: 'rgba(255,255,255,0.55)', fontFamily: fonts.regular, fontSize: 12, lineHeight: 17 },
+  tile: { ...tile(colors), flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md },
+  name: { color: colors.text, fontFamily: fonts.semibold, fontSize: 15, lineHeight: 21 },
+  sub: { color: colors.ink(0.55), fontFamily: fonts.regular, fontSize: 12, lineHeight: 17 },
 });

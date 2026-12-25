@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode, type Ref } from 'react';
 import { Image, Platform, Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance, type TextInputProps } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { AppIcon, type AppIconName } from '@/components/AppIcon';
 import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { GlassButton } from '../glass/GlassButton';
 import { brand, fonts, spacing } from '@/theme/tokens';
@@ -33,7 +33,7 @@ function FieldFrame({ active, error, children }: { active: boolean; error?: bool
 
 export interface AuthFieldProps extends TextInputProps {
   label: string;
-  icon: keyof typeof Ionicons.glyphMap;
+  icon: AppIconName;
   error?: string;
   /** Mostra o olho para exibir ou ocultar a senha. */
   secureToggle?: boolean;
@@ -49,7 +49,7 @@ export function AuthField({ label, icon, error, secureToggle, onFocus, onBlur, r
     <View style={styles.group}>
       <Text style={styles.label}>{label}</Text>
       <FieldFrame active={focused} error={!!error}>
-        <Ionicons name={icon} size={18} color={focused ? brand.accentBright : ICON} />
+        <AppIcon name={icon} size={18} color={focused ? brand.accentBright : ICON} />
         <TextInput
           ref={ref}
           placeholderTextColor={PLACEHOLDER}
@@ -69,7 +69,7 @@ export function AuthField({ label, icon, error, secureToggle, onFocus, onBlur, r
         />
         {secureToggle ? (
           <Pressable onPress={() => setHidden((h) => !h)} hitSlop={12} accessibilityLabel={hidden ? 'Mostrar senha' : 'Ocultar senha'}>
-            <Ionicons name={hidden ? 'eye-off-outline' : 'eye-outline'} size={19} color={ICON} />
+            <AppIcon name={hidden ? 'eye-off-outline' : 'eye-outline'} size={19} color={ICON} />
           </Pressable>
         ) : null}
       </FieldFrame>
@@ -87,7 +87,7 @@ export function AuthPressField({
   onPress,
 }: {
   label: string;
-  icon: keyof typeof Ionicons.glyphMap;
+  icon: AppIconName;
   value?: string;
   placeholder: string;
   onPress: () => void;
@@ -104,11 +104,11 @@ export function AuthPressField({
         accessibilityLabel={label}
       >
         <FieldFrame active={pressed}>
-          <Ionicons name={icon} size={18} color={ICON} />
+          <AppIcon name={icon} size={18} color={ICON} />
           <Text numberOfLines={1} style={[styles.input, styles.pressText, { color: value ? '#FFFFFF' : PLACEHOLDER }]}>
             {value || placeholder}
           </Text>
-          <Ionicons name="chevron-down" size={18} color={ICON} />
+          <AppIcon name="chevron-down" size={18} color={ICON} />
         </FieldFrame>
       </Pressable>
     </View>

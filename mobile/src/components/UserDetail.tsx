@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import { AppIcon } from '@/components/AppIcon';
 import { GlassButton, GlassHeader, GlassModal } from './glass';
 import { UserForm } from './UserForm';
 import { Avatar, EmptyState, InfoCard, Loading, Screen } from './ui';
@@ -42,7 +42,7 @@ export function UserDetail({ userId, self }: { userId: string; self?: boolean })
           title={title}
           right={
             canEdit && !editing ? (
-              <Ionicons name="pencil" size={22} color={brand.green} onPress={() => setEditing(true)} accessibilityLabel="Editar" />
+              <AppIcon name="pencil" size={22} color={brand.green} onPress={() => setEditing(true)} accessibilityLabel="Editar" />
             ) : undefined
           }
         />
@@ -65,7 +65,7 @@ export function UserDetail({ userId, self }: { userId: string; self?: boolean })
           <View style={styles.hero}>
             <Avatar name={user.name} uri={user.avatarUrl} size={110} />
             <Text style={[t.title, { color: colors.text }]}>{user.name}</Text>
-            <Text style={[t.body, { color: brand.green }]}>{roleLabel[user.role]}</Text>
+            <Text style={[t.body, { color: colors.vivid(brand.green) }]}>{roleLabel[user.role]}</Text>
           </View>
           <InfoCard
             title="Dados pessoais"
@@ -108,7 +108,7 @@ export function UserDetail({ userId, self }: { userId: string; self?: boolean })
           </>
         }
       >
-        {deleteError ? <Text style={[t.caption, { color: brand.danger }]}>{deleteError}</Text> : null}
+        {deleteError ? <Text style={[t.caption, { color: colors.vivid(brand.danger) }]}>{deleteError}</Text> : null}
       </GlassModal>
     </Screen>
   );
