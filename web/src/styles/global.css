@@ -2490,6 +2490,15 @@ input {
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
   white-space: nowrap;
   pointer-events: none;
+  /* Nunca mais largo que o gráfico (o ChartTooltip o mantém entre as bordas); texto longo termina em "…" */
+  width: max-content;
+  max-width: min(280px, 100%);
+}
+
+.chart-tooltip strong,
+.chart-tooltip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .chart-tooltip strong {

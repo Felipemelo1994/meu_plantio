@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ChartBar, Table } from '../../lib/icons';
 
 /**
@@ -80,8 +80,30 @@ export function DataTable({ columns, rows }: { columns: { label: string; numeric
 
 /** Tooltip dos gráficos: o valor em destaque, o rótulo em segundo plano. */
 export function ChartTooltip({ x, y, value, label }: { x: number | string; y: number | string; value: string; label: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // Centralizado no ponto, mas sem passar das bordas do gráfico: perto de uma ponta, ele desliza para dentro
+  // (senão o painel cortava a metade que sobrava).
+  const [shift, setShift] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const box = el?.parentElement;
+    if (!el || !box) return;
+    const tip = el.getBoundingClientRect();
+    const area = box.getBoundingClientRect();
+    const left = tip.left - shift;
+    const right = tip.right - shift;
+    let next = 0;
+    if (left < area.left) next = area.left - left;
+    else if (right > area.right) next = Math.max(area.right - right, area.left - left);
+    if (Math.abs(next - shift) > 0.5) setShift(next);
+  }, [x, y, value, label, shift]);
   return (
-    <div className="chart-tooltip" style={{ left: x, top: y }} role="status">
+    <div
+      ref={ref}
+      className="chart-tooltip"
+      style={{ left: x, top: y, transform: `translate(calc(-50% + ${shift}px), -100%)` }}
+      role="status"
+    >
       <strong>{value}</strong>
       <span>{label}</span>
     </div>
