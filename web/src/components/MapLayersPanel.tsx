@@ -1,5 +1,5 @@
 import { useRef, type ReactNode, type RefObject } from 'react';
-import { Check, Layers, Tag, Trees, X } from 'lucide-react';
+import { Check, Layers, Tag, Trees, Close } from '../lib/icons';
 import { useMapSettings, type MapMode } from '../lib/mapSettings';
 import { mapPalette, type MapPalette } from '../lib/mapStyle';
 import { useTheme } from '../lib/theme';
@@ -43,7 +43,7 @@ export function MapLayersPanel({ anchorRef, onClose }: { anchorRef: RefObject<HT
           <p className="layers-sub">Escolha como ver o plantio</p>
         </div>
         <button ref={closeRef} type="button" className="side-close" onClick={onClose} aria-label="Fechar camadas do mapa">
-          <X size={18} />
+          <Close size={18} />
         </button>
       </header>
 
@@ -67,7 +67,7 @@ export function MapLayersPanel({ anchorRef, onClose }: { anchorRef: RefObject<HT
                   {m.art(palette)}
                   {active ? (
                     <span className="mode-card-check">
-                      <Check size={13} strokeWidth={3} />
+                      <Check size={13} />
                     </span>
                   ) : null}
                 </span>

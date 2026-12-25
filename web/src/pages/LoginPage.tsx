@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
-import { BrandMark } from '../components/icons';
+import { BrandSeal } from '../components/Brand';
 import { useAuth } from '../lib/auth';
 
 export function LoginPage() {
@@ -32,7 +32,7 @@ export function LoginPage() {
   return (
     <div className="login">
       <form className="card login-card" onSubmit={onSubmit}>
-        <BrandMark size={72} />
+        <BrandSeal size={200} />
         <h1>Meu Plantio</h1>
         <p className="login-sub">Acompanhe as estatísticas de cada plantio. Entre com a mesma conta do app.</p>
 

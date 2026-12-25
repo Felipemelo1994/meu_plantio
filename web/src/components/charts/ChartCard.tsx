@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
-import { ChartColumn, Table2 } from 'lucide-react';
+import { ChartBar, Table } from '../../lib/icons';
 
 /**
  * Cartão de gráfico com a alternância "Tabela": todo valor do gráfico também
@@ -40,7 +40,7 @@ export function ChartCard({
           onClick={() => setShowTable((v) => !v)}
           title={showTable ? 'Ver gráfico' : 'Ver tabela'}
         >
-          {showTable ? <ChartColumn size={16} /> : <Table2 size={16} />}
+          {showTable ? <ChartBar size={16} /> : <Table size={16} />}
           {showTable ? 'Gráfico' : 'Tabela'}
         </button>
       </div>

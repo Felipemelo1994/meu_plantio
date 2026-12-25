@@ -2742,6 +2742,28 @@ input {
   box-shadow: inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
 }
 
+/* Selo da marca, o mesmo do login do app: letras na cor do texto (claras no escuro, escuras no claro) */
+.brand-seal {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: -12px 0 -6px;
+  overflow: visible;
+}
+
+.brand-seal-ring {
+  fill: var(--text);
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.brand-logo {
+  display: block;
+  flex: none;
+  object-fit: contain;
+  user-select: none;
+}
+
 .login-card h1 {
   margin-top: 6px;
   font-size: 30px;

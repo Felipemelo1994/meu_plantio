@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, ViewTransition, type CSSProperties, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Check, ChevronDown, ChevronLeft, Flag, MapPin, Search } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, Finished, MapPin, Search } from '../lib/icons';
 import { api, type FertilizationStatus, type Nucleo, type StatusCounts } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { formatNumber, formatPercent, percentOf } from '../lib/format';
 import { STATUS_ORDER, statusMeta } from '../lib/status';
 import { useQuery } from '../lib/useQuery';
-import { PlantIcon } from './icons';
+import { NucleoIcon, PlantIcon } from './icons';
 import { CircleButton, StatusIcon } from './ui';
 
 export type View = 'mapa' | 'estatisticas';
@@ -107,7 +107,7 @@ function ScopePicker({ current, view }: { current: Nucleo | null | undefined; vi
   const content = (
     <>
       <span className="scope-icon">
-        <MapPin size={18} aria-hidden="true" />
+        {current ? <NucleoIcon size={18} /> : <MapPin size={18} aria-hidden="true" />}
       </span>
       <span className="scope-text">
         <small>{current === null ? 'Região' : 'Núcleo'}</small>
@@ -276,7 +276,7 @@ export function StatusFilter({
     })),
   ];
   if (finished !== undefined) {
-    options.push({ value: 'FINALIZADA', label: 'Finalizadas', count: finished, icon: <Flag size={22} />, tone: 'var(--text-muted)' });
+    options.push({ value: 'FINALIZADA', label: 'Finalizadas', count: finished, icon: <Finished size={22} />, tone: 'var(--text-muted)' });
   }
   return (
     <div

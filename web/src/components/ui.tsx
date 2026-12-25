@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { Link } from 'react-router';
-import { ChevronRight, RefreshCw } from 'lucide-react';
+import { ChevronRight, Refresh } from '../lib/icons';
 import type { FertilizationStatus } from '../lib/api';
 import { initials } from '../lib/format';
 import { statusMeta } from '../lib/status';
@@ -53,7 +53,7 @@ export function StatusIcon({ status, size = 20 }: { status: FertilizationStatus;
   const meta = statusMeta[status];
   if (meta.icon === 'plant') return <PlantIcon size={size} style={{ color: meta.color }} />;
   const Icon = meta.icon;
-  return <Icon size={size} color={meta.color} strokeWidth={2.4} aria-hidden="true" />;
+  return <Icon size={size} color={meta.color} aria-hidden="true" />;
 }
 
 /** Ícone + texto do status; a cor nunca aparece sozinha. */
@@ -226,7 +226,7 @@ export function CircleButton({
 export function RefreshButton({ onClick, fetching, small }: { onClick: () => void; fetching: boolean; small?: boolean }) {
   return (
     <CircleButton label="Atualizar dados" onClick={onClick} spinning={fetching} small={small}>
-      <RefreshCw size={small ? 18 : 20} />
+      <Refresh size={small ? 18 : 20} />
     </CircleButton>
   );
 }

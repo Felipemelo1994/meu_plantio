@@ -1,4 +1,4 @@
-import { CircleAlert, Clock, type LucideIcon } from 'lucide-react';
+import { Warning, Clock, type IconComponent } from './icons';
 import type { FertilizationStatus, StatusCounts } from './api';
 import { percentOf } from './format';
 
@@ -11,11 +11,11 @@ export const STATUS_ORDER: FertilizationStatus[] = ['ADUBADA', 'PROXIMA', 'NAO_A
 
 export const statusMeta: Record<
   FertilizationStatus,
-  { label: string; plural: string; color: string; icon: LucideIcon | 'plant' }
+  { label: string; plural: string; color: string; icon: IconComponent | 'plant' }
 > = {
   ADUBADA: { label: 'Adubada', plural: 'Adubadas', color: 'var(--status-good)', icon: 'plant' },
   PROXIMA: { label: 'Próxima do adubamento', plural: 'Próximas', color: 'var(--status-warning)', icon: Clock },
-  NAO_ADUBADA: { label: 'Não adubada', plural: 'Não adubadas', color: 'var(--status-critical)', icon: CircleAlert },
+  NAO_ADUBADA: { label: 'Não adubada', plural: 'Não adubadas', color: 'var(--status-critical)', icon: Warning },
 };
 
 export function statusParts(counts: StatusCounts) {

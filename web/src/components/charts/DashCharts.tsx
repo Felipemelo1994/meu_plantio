@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
-import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Minus } from '../../lib/icons';
 import type { MonthlyActivity, StatusCounts } from '../../lib/api';
 import { formatNumber, monthLong, monthTick, plural } from '../../lib/format';
 import { statusParts } from '../../lib/status';
