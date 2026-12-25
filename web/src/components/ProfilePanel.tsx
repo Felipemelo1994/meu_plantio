@@ -1,25 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { Link } from 'react-router';
-import {
-  Check,
-  ChevronRight,
-  CircleAlert,
-  CircleCheck,
-  Clock,
-  Copy,
-  LayoutGrid,
-  LogOut,
-  Mail,
-  MapPin,
-  Moon,
-  ShieldCheck,
-  Sprout,
-  X,
-} from 'lucide-react';
+import { Check, ChevronRight, Warning, CheckCircle, Clock, Copy, Logout, Mail, MapPin, Moon, Nucleo, ShieldCheck, Leaf, Close } from '../lib/icons';
 import { api, roleLabel } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { formatNumber, formatPercent, percentOf, plural } from '../lib/format';
-import { useTheme } from '../lib/theme';
+import { centerOf, useTheme } from '../lib/theme';
 import { usePeriod } from '../lib/usePeriod';
 import { useQuery } from '../lib/useQuery';
 import { FertilizerIcon, PlantIcon } from './icons';
@@ -71,14 +56,14 @@ export function ProfilePanel({ anchorRef, onClose }: { anchorRef: RefObject<HTML
           </p>
         </div>
         <button ref={closeRef} type="button" className="side-close" onClick={onClose} aria-label="Fechar perfil">
-          <X size={18} />
+          <Close size={18} />
         </button>
       </header>
 
       {status ? (
         <Link to={statsPath} className="profile-alert" style={alertStyle} onClick={onClose}>
           <span className="profile-alert-icon" aria-hidden="true">
-            {late > 0 ? <CircleAlert size={20} strokeWidth={2.4} /> : <CircleCheck size={20} strokeWidth={2.4} />}
+            {late > 0 ? <Warning size={20} /> : <CheckCircle size={20} />}
           </span>
           <span className="profile-alert-text">
             <strong>{late > 0 ? 'Sem adubo em dia' : 'Adubamento em dia'}</strong>
@@ -98,7 +83,7 @@ export function ProfilePanel({ anchorRef, onClose }: { anchorRef: RefObject<HTML
         </p>
         <div className="profile-tiles">
           <ProfileTile icon={<PlantIcon size={18} />} label="Plantas ativas" value={value(totals?.activePlants)} />
-          <ProfileTile icon={<Sprout size={18} />} label="Espécies" value={value(totals?.speciesCount)} />
+          <ProfileTile icon={<Leaf size={18} />} label="Espécies" value={value(totals?.speciesCount)} />
           <ProfileTile
             icon={<FertilizerIcon size={18} />}
             label="Adubações"
@@ -106,7 +91,7 @@ export function ProfilePanel({ anchorRef, onClose }: { anchorRef: RefObject<HTML
             hint="em 30 dias"
           />
           {isCoordinator ? (
-            <ProfileTile icon={<LayoutGrid size={18} />} label="Núcleos" value={value(totals?.nucleos)} />
+            <ProfileTile icon={<Nucleo size={18} />} label="Núcleos" value={value(totals?.nucleos)} />
           ) : (
             <ProfileTile
               icon={<Clock size={18} />}
@@ -149,13 +134,13 @@ export function ProfilePanel({ anchorRef, onClose }: { anchorRef: RefObject<HTML
             icon={<Moon size={18} />}
             label="Aparência"
             value="Tema escuro"
-            action={<Switch checked={mode === 'dark'} onChange={toggle} label="Tema escuro" />}
+            action={<Switch checked={mode === 'dark'} onChange={(_, el) => toggle(centerOf(el))} label="Tema escuro" />}
           />
         </div>
       </div>
 
       <button type="button" className="profile-signout" onClick={signOut}>
-        <LogOut size={18} aria-hidden="true" />
+        <Logout size={18} aria-hidden="true" />
         Sair da conta
       </button>
       <p className="side-foot">Cadastros e adubamentos são feitos no app.</p>

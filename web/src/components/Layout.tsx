@@ -1,10 +1,10 @@
 import { lazy, Suspense, useCallback, useRef, useState, type RefObject } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
-import { ChartColumnBig, Map as MapIcon, MapPinned, Moon, Sun } from 'lucide-react';
+import { ChartBarAlt, MapIcon, MapPinned, Moon, Sun } from '../lib/icons';
 import { useAuth } from '../lib/auth';
 import { MapSceneProvider, useScene } from '../lib/mapScene';
-import { useTheme } from '../lib/theme';
-import { BrandMark } from './icons';
+import { centerOf, useTheme } from '../lib/theme';
+import { BrandLogo } from './Brand';
 import { scopePath, usePeriodQuery } from './Panel';
 import { MapLayersPanel } from './MapLayersPanel';
 import { PROFILE_PANEL_ID, ProfilePanel } from './ProfilePanel';
@@ -74,7 +74,7 @@ function TopBar({ profileOpen, onToggleProfile, avatarRef }: TopBarProps) {
     {
       key: 'estatisticas',
       label: 'Estatísticas',
-      icon: <ChartColumnBig size={18} />,
+      icon: <ChartBarAlt size={18} />,
       to: scopePath(nucleoId, 'estatisticas') + query,
       active: isStats,
     },
@@ -85,7 +85,7 @@ function TopBar({ profileOpen, onToggleProfile, avatarRef }: TopBarProps) {
   return (
     <header className="topbar">
       <Link to={scopePath(isCoordinator ? null : nucleoId, 'mapa')} className="topbar-brand" aria-label="Meu Plantio, início">
-        <BrandMark size={40} />
+        <BrandLogo size={40} />
         <span>Meu Plantio</span>
       </Link>
 
@@ -107,11 +107,14 @@ function TopBar({ profileOpen, onToggleProfile, avatarRef }: TopBarProps) {
         <button
           type="button"
           className="action-button"
-          onClick={toggle}
+          // O tema novo se espalha a partir do centro do botão.
+          onClick={(e) => toggle(centerOf(e.currentTarget))}
           aria-label={mode === 'dark' ? 'Usar tema claro' : 'Usar tema escuro'}
           title={mode === 'dark' ? 'Tema claro' : 'Tema escuro'}
         >
-          {mode === 'dark' ? <Sun size={20} /> : <Moon size={20} />}
+          <span key={mode} className="theme-icon">
+            {mode === 'dark' ? <Sun size={20} /> : <Moon size={20} />}
+          </span>
         </button>
         {user ? (
           <button

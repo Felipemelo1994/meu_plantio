@@ -71,7 +71,8 @@ export function Switch({
   disabled = false,
 }: {
   checked: boolean;
-  onChange: (next: boolean) => void;
+  /** `target` é o próprio botão (para animações que partem dele). */
+  onChange: (next: boolean, target: HTMLButtonElement) => void;
   label: string;
   disabled?: boolean;
 }) {
@@ -83,7 +84,7 @@ export function Switch({
       aria-label={label}
       className="switch"
       disabled={disabled}
-      onClick={() => onChange(!checked)}
+      onClick={(e) => onChange(!checked, e.currentTarget)}
     >
       <span className="switch-knob" />
     </button>
