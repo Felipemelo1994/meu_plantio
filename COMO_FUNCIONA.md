@@ -125,6 +125,8 @@ erDiagram
   regions ||--o{ nucleos : "tem"
   nucleos ||--o{ users : "tem"
   nucleos ||--o{ plants : "tem"
+  nucleos ||--o{ plantios : "tem"
+  plantios ||--o{ plants : "contém (pelo local)"
   users ||--o{ plants : "monitora (monitor_id)"
   users ||--o{ plants : "cadastrou (created_by_id)"
   plants ||--o{ fertilizations : "histórico"
@@ -142,6 +144,13 @@ erDiagram
     text name UK
     uuid region_id FK
     int fertilization_period_months "3 a 6, padrão 3"
+    jsonb area "contorno [lon, lat]; obrigatório ao criar"
+  }
+  plantios {
+    uuid id
+    uuid nucleo_id FK "cascade"
+    text name
+    jsonb area "contorno [lon, lat]"
   }
   users {
     uuid id
@@ -163,6 +172,7 @@ erDiagram
     enum status "ATIVA | FINALIZADA"
     text finish_reason
     uuid nucleo_id FK
+    uuid plantio_id FK "set null; calculado pelo local"
   }
   fertilizations {
     uuid id
@@ -182,6 +192,7 @@ Pontos importantes:
 - O **período de adubamento é do núcleo**, não da planta. Mudar o período em Preferências muda o status de todas as plantas do núcleo.
 - **Finalizar** uma planta não apaga nada: o `status` muda para `FINALIZADA` e o motivo é gravado. A planta sai da lista padrão (`includeFinished=true` traz de volta) e o histórico continua no banco.
 - **Remover** uma planta apaga também os adubamentos (`on delete cascade`).
+- **Plantios** são áreas desenhadas dentro (ou fora) do núcleo. O `plantio_id` da planta não é escolhido por ninguém: [lib/plantios.ts](backend/src/lib/plantios.ts) procura o plantio cuja área contém a latitude e longitude da planta ([lib/geo.ts](backend/src/lib/geo.ts), ponto no polígono). Isso é refeito ao criar ou mover uma planta e ao salvar os plantios do núcleo (`PATCH /nucleos/:id` com a lista completa).
 
 ### 3.5 A regra central: status de adubamento
 
@@ -254,7 +265,7 @@ O layout raiz mantém a splash screen até as fontes carregarem e a sessão salv
 ### 4.2 Dados locais — [lib/api.ts](mobile/src/lib/api.ts) e [lib/local](mobile/src/lib/local)
 
 - O objeto **`api`** tem as mesmas funções e os mesmos tipos de quando o app falava com a API, então as telas não mudaram. Por trás, ele chama [local/service.ts](mobile/src/lib/local/service.ts), que repete as regras do back-end: permissões por cargo, validações, status de adubamento, dashboard e estatísticas.
-- **Banco**: [local/db.ts](mobile/src/lib/local/db.ts) abre o SQLite `meuplantio.db` (`expo-sqlite`) e cria as mesmas tabelas do Postgres (`ufs` é guardado como texto JSON). Na primeira abertura, ele importa `seedData.ts`, gerado por `npm run seed:export` a partir do banco do computador, e marca `meta.seeded`.
+- **Banco**: [local/db.ts](mobile/src/lib/local/db.ts) abre o SQLite `meuplantio.db` (`expo-sqlite`) e cria as mesmas tabelas do Postgres (`ufs` e as áreas são guardados como texto JSON). Bancos de versões anteriores ganham as colunas novas (`nucleos.area`, `plants.plantio_id`) na abertura, sem perder dados. Na primeira abertura, ele importa `seedData.ts`, gerado por `npm run seed:export` a partir do banco do computador, e marca `meta.seeded`.
 - **Fotos**: o `upload` copia a imagem da câmera ou da galeria para a pasta `photos/` do app (`expo-file-system`) e devolve o endereço `file://`. Uma foto substituída, ou cuja planta ou pessoa foi removida, é apagada da pasta.
 - **Senhas**: as que vieram do servidor estão em bcrypt (`bcryptjs`) e são convertidas para SHA-256 com sal no primeiro login. As senhas novas já são gravadas nesse formato.
 - **Erros** continuam como `ApiError(status, message)`, com as mesmas mensagens da API. Por exemplo, nome repetido dá 409 e falta de permissão dá 403.
@@ -301,7 +312,7 @@ Não há cache global (Redux, React Query etc.): cada tela busca seus próprios 
 
 ### 4.7 Visual (Liquid Glass)
 
-Todos os componentes visuais partem de `components/glass/GlassSurface`, que escolhe o material conforme a plataforma: `GlassView` nativo no iOS 26+, `BlurView` em versões anteriores do iOS e vidro translúcido no Android. Cores, fontes e raios ficam em [theme/tokens.ts](mobile/src/theme/tokens.ts). O README detalha cada componente.
+Todos os componentes visuais partem de `components/glass/GlassSurface`, que escolhe o material conforme a plataforma: `GlassView` nativo no iOS 26+, `BlurView` em versões anteriores do iOS e vidro translúcido no Android. Cores, fontes e raios ficam em [theme/tokens.ts](mobile/src/theme/tokens.ts), com uma paleta para o tema escuro e outra para o claro; o tema escolhido em Ajustes fica guardado no aparelho e vem do [ThemeProvider](mobile/src/theme/ThemeProvider.tsx) (`useColors`, `useStyles`). O README detalha cada componente e a animação de troca de tema.
 
 ---
 

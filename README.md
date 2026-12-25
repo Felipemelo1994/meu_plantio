@@ -31,6 +31,8 @@ meuplantio/
 
 **Regiões e núcleos:** cada núcleo pertence a uma região (ex.: *2ª Região* = Amazonas, *3ª Região* = Porto Velho), que tem número, nome e um ou mais estados (UFs). Os estados aparecem no mapa das estatísticas.
 
+**Áreas e plantios:** ao criar um núcleo, a área dele é desenhada no mapa (toques/cliques marcam os cantos). Cada núcleo pode ter vários **plantios**, cada um com nome e área própria, inclusive fora da área do núcleo. Cada planta entra sozinha no plantio cuja área contém o local dela; mudar ou remover um plantio recalcula as plantas. Os mapas do app e do dashboard mostram o núcleo em verde e os plantios em âmbar, e abrem nessa área quando ainda não há plantas.
+
 **Cargos:** *Coordenador Geral* cria e edita regiões e núcleos e vê tudo; *Coordenador Regional* cuida dos núcleos e das pessoas da própria região (a região do núcleo dele) e cria núcleos nela; *Monitor* gerencia as plantas do seu núcleo e edita o próprio perfil.
 
 ## Design: Liquid Glass
@@ -42,9 +44,12 @@ Os componentes ficam em `mobile/src/components/glass/`:
 - **`GlassModal`**: desfoca o fundo e o cartão entra com animação de mola (`dialog` ou `sheet`).
 - **`GlassInput` / `GlassSelect` / `DateField`**: campos com rótulo no topo, como no Figma.
 - **`GlassHeader`**: cartão com o gradiente cinza → lima do Figma.
-- **`GlassTabBar`**: barra flutuante com o botão de QR Code em destaque no centro.
+- **`FrostGlass`**: o vidro fosco translúcido da barra de abas, usado também nos modais (`GlassModal`) e nos botões e cartões sobre o mapa. Desfoca o alvo do fundo mais próximo (`BackgroundBlurTarget`, por exemplo o mapa do Início ou dos seletores de local e de área); sem alvo no Android, fica denso para o texto continuar legível. Atrás dos modais, `FrostBackdrop` desfoca a tela inteira. No Android o desfoque vem do módulo nativo local `mobile/modules/glass-blur`: cada alvo é desfocado uma vez por quadro numa imagem bem reduzida, e cada vidro só desenha o seu pedaço dela, ampliado. Assim o custo não cresce com o número de botões e painéis de vidro (o `BlurView` do expo-blur desfocava a tela inteira, em resolução cheia, para cada um).
+- **`GlassTabBar`**: barra flutuante de vidro fosco translúcido (o conteúdo da tela aparece desfocado através dela, como nos modais do painel web), com o botão de adicionar planta no centro. A aba ativa mostra o nome com um ponto verde embaixo; ao trocar de aba, o ponto estica até a nova aba e volta a ser um ponto.
 
 Os tokens (cores `#077E41`, `#23A763 → #026B35`, `#94BF9D`, `#EFA000`, `#FF6F6F`, a fonte Poppins e os raios) foram extraídos do Figma e estão em `mobile/src/theme/tokens.ts`.
+
+**Temas.** O app tem tema escuro (padrão) e claro, escolhidos em **Ajustes → Aparência** e guardados no aparelho. As paletas ficam em `tokens.ts` (`palette.dark` e `palette.light`); os componentes leem as cores com `useColors()` e os estilos com `useStyles(makeStyles)`, que refaz o `StyleSheet` uma vez por tema. Na troca, o tema novo se espalha num círculo a partir do toque, como no painel web: o app fotografa a janela (módulo nativo local `mobile/modules/screen-capture`, com `PixelCopy` no Android), põe a foto por cima e, quando o tema novo termina de desenhar por baixo, abre nela um furo de borda esfumada. A animação roda toda no nativo (a foto e o furo são desenhados na GPU), então não depende do JS e não trava. As telas de entrada (login, cadastro e a abertura) são sempre escuras.
 
 ## Rodando com Docker
 
@@ -124,7 +129,7 @@ Todas as rotas, exceto `/auth/*`, `/nucleos` e `/health`, exigem `Authorization:
 | POST | `/bugs` | Reportar bug |
 | POST | `/uploads` | Upload de imagem (`multipart`, campo `file`) |
 | GET | `/nucleos` | Núcleos disponíveis, com a região (público, usado em "Criar conta") |
-| POST · PATCH/DELETE | `/nucleos` · `/nucleos/:id` | Criar / editar / remover núcleo (Geral: qualquer região; Regional: a própria; só remove núcleo vazio) |
+| POST · PATCH/DELETE | `/nucleos` · `/nucleos/:id` | Criar / editar / remover núcleo (Geral: qualquer região; Regional: a própria; só remove núcleo vazio). Aceita `area` (obrigatória ao criar) e `plantios` (lista completa: sem `id` cria, os que faltam são removidos) |
 | GET/POST | `/regions` | Regiões visíveis com os núcleos / criar região (Geral) |
 | PATCH/DELETE | `/regions/:id` | Editar / remover região (Geral; só remove região sem núcleos) |
 | GET | `/stats/overview` · `/stats/nucleos/:id` · `/stats/plants/:id` | Estatísticas do dashboard web (`?months=`, `?tz=`, `?region=`) |
