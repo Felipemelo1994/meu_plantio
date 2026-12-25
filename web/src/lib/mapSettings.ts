@@ -1,10 +1,10 @@
 import { useCallback, useSyncExternalStore } from 'react';
 
 /**
- * Como o mapa é desenhado: plano, com prédios em pé, com o terreno e as faixas de altitude,
- * ou topográfico (imagem de satélite com curvas de nível e terreno em 3D).
+ * Como o mapa é desenhado: plano, foto de satélite em cores reais (vista de cima), com prédios em pé, com o
+ * terreno e as faixas de altitude, ou topográfico (imagem de satélite com curvas de nível e terreno em 3D).
  */
-export type MapMode = '2d' | '3d' | 'relevo' | 'topo';
+export type MapMode = '2d' | 'satelite' | '3d' | 'relevo' | 'topo';
 
 export interface MapSettings {
   mode: MapMode;
@@ -16,7 +16,7 @@ export interface MapSettings {
 
 const STORAGE_KEY = 'meuplantio.web.map';
 const DEFAULTS: MapSettings = { mode: '2d', labels: true, trees: true };
-const MODES: MapMode[] = ['2d', '3d', 'relevo', 'topo'];
+const MODES: MapMode[] = ['2d', 'satelite', '3d', 'relevo', 'topo'];
 
 function load(): MapSettings {
   try {

@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { GeoJSONSource, Layer, type SymbolLayerSpecification } from '@maplibre/maplibre-react-native';
 import { statesOutline } from '@/lib/brStates';
 import { useContours, type ContourView } from '@/lib/contours';
-import { MODE_PITCH, useMapMode, type MapMode } from '@/lib/mapSettings';
+import { isFlatMode, MODE_PITCH, useMapMode, type MapMode } from '@/lib/mapSettings';
 import { buildMapStyle, LABELS_BEFORE, REGION_COLOR, TOPO, type MapScheme } from '@/lib/mapStyle';
 import { useColors } from '@/theme/ThemeProvider';
 
@@ -15,11 +15,11 @@ const styleOf = (mode: MapMode, scheme: MapScheme) => {
   return s;
 };
 
-/** Estilo, inclinação e gestos do mapa no modo escolhido (inclinar com dois dedos só fora do plano). */
+/** Estilo, inclinação e gestos do mapa no modo escolhido (inclinar com dois dedos só nos modos inclinados). */
 export function useMapModeProps() {
   const mode = useMapMode();
   const { scheme } = useColors();
-  return { mode, mapStyle: styleOf(mode, scheme), pitch: MODE_PITCH[mode], touchPitch: mode !== '2d' };
+  return { mode, mapStyle: styleOf(mode, scheme), pitch: MODE_PITCH[mode], touchPitch: !isFlatMode(mode) };
 }
 
 type SymbolLayout = NonNullable<SymbolLayerSpecification['layout']>;
@@ -97,7 +97,8 @@ export function RegionOutline({ ufs, mode, onTop = false }: { ufs: string[]; mod
         {...(onTop ? {} : { beforeId: LABELS_BEFORE })}
         layout={{ 'line-join': 'round', 'line-cap': 'round' }}
         paint={{
-          'line-color': mode === 'topo' ? REGION_COLOR.topo : REGION_COLOR.map,
+          // Sobre as fotos (topográfico e satélite), o verde mais claro
+          'line-color': mode === 'topo' || mode === 'satelite' ? REGION_COLOR.topo : REGION_COLOR.map,
           'line-width': byZoom([[3, 1.4], [8, 2], [12, 2.6]]),
           'line-dasharray': [2, 2],
           'line-opacity': 0.9,

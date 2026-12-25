@@ -9,6 +9,7 @@ export const MAP_LAYERS_PANEL_ID = 'map-layers-panel';
 
 const MODES: { mode: MapMode; label: string; hint: string; art: (p: MapPalette) => ReactNode }[] = [
   { mode: '2d', label: '2D', hint: 'Visto de cima', art: FlatArt },
+  { mode: 'satelite', label: 'Satélite', hint: 'Foto real, vista de cima', art: SatelliteArt },
   { mode: '3d', label: '3D', hint: 'Prédios em pé', art: BlocksArt },
   { mode: 'relevo', label: 'Relevo', hint: 'Morros e altura', art: ReliefArt },
   { mode: 'topo', label: 'Topográfico', hint: 'Satélite e curvas de nível', art: TopoArt },
@@ -16,12 +17,13 @@ const MODES: { mode: MapMode; label: string; hint: string; art: (p: MapPalette) 
 
 const FOOTNOTES: Record<MapMode, string> = {
   '2d': 'Use o botão 3D ao lado do mapa para trocar rápido.',
+  satelite: 'Com "Nomes no mapa" ligado, ruas, bairros e rios aparecem por cima da foto.',
   '3d': 'Arraste com o botão direito (ou dois dedos) para girar e inclinar.',
   relevo: 'O relevo exagera a altura do terreno para os morros aparecerem.',
   topo: 'As curvas mostram a altitude em metros: de perto, uma a cada 5 m; de longe, mais espaçadas.',
 };
 
-/** Painel "Camadas do mapa": como o mapa é desenhado (2D, 3D, relevo ou topográfico) e o que aparece nele. */
+/** Painel "Camadas do mapa": como o mapa é desenhado (2D, satélite, 3D, relevo ou topográfico) e o que aparece nele. */
 export function MapLayersPanel({ anchorRef, onClose }: { anchorRef: RefObject<HTMLButtonElement | null>; onClose: () => void }) {
   const [settings, set] = useMapSettings();
   const { mode: theme } = useTheme();
@@ -30,7 +32,7 @@ export function MapLayersPanel({ anchorRef, onClose }: { anchorRef: RefObject<HT
   const closeRef = useRef<HTMLButtonElement>(null);
   useSidePanelDismiss(panelRef, anchorRef, closeRef, onClose);
   // Na foto de satélite as matas já aparecem: as árvores desenhadas não se aplicam.
-  const topo = settings.mode === 'topo';
+  const photo = settings.mode === 'topo' || settings.mode === 'satelite';
 
   return (
     <section ref={panelRef} id={MAP_LAYERS_PANEL_ID} className="side-panel layers-panel" role="dialog" aria-labelledby="layers-title">
@@ -91,8 +93,8 @@ export function MapLayersPanel({ anchorRef, onClose }: { anchorRef: RefObject<HT
           <SideRow
             icon={<Trees size={18} />}
             value="Árvores ilustradas"
-            sub={topo ? 'Só nos mapas desenhados' : 'Matas e parques desenhados'}
-            action={<Switch checked={settings.trees && !topo} disabled={topo} onChange={(trees) => set({ trees })} label="Árvores ilustradas" />}
+            sub={photo ? 'Só nos mapas desenhados' : 'Matas e parques desenhados'}
+            action={<Switch checked={settings.trees && !photo} disabled={photo} onChange={(trees) => set({ trees })} label="Árvores ilustradas" />}
           />
         </div>
       </div>
@@ -138,6 +140,41 @@ function FlatArt(p: MapPalette) {
           <rect x={x} y={y} width={w} height={h} rx="1.5" fill={p.building} stroke={p.buildingLine} strokeWidth="0.8" />
         </g>
       ))}
+    </svg>
+  );
+}
+
+/** Foto aérea em cores reais: mata densa, um rio barrento, clareiras, telhados e uma estrada de terra. */
+function SatelliteArt() {
+  return (
+    <svg viewBox="0 0 96 64" preserveAspectRatio="xMidYMid slice">
+      <rect width="96" height="64" fill="#2f4a2a" />
+      {/* copas da mata em tons variados */}
+      {[
+        [8, 8, 9, '#3b5d31'],
+        [24, 5, 8, '#284423'],
+        [40, 12, 10, '#456b37'],
+        [62, 6, 9, '#30502b'],
+        [84, 12, 11, '#3e6233'],
+        [14, 26, 8, '#4a7039'],
+        [78, 30, 9, '#2b4826'],
+      ].map(([cx, cy, r, c]) => (
+        <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r={r} fill={c as string} />
+      ))}
+      <path d="M-2 46 C14 38 30 50 48 44 S80 34 98 40 V54 C80 48 62 58 46 56 S14 52 -2 58Z" fill="#8a7550" />
+      <path d="M-2 49 C14 42 30 53 48 47 S80 38 98 44" fill="none" stroke="#a08b62" strokeWidth="1.2" opacity="0.6" />
+      {/* clareira com telhados */}
+      <path d="M50 18 C58 14 72 16 74 24 S66 36 56 34 S46 24 50 18Z" fill="#9c8f6a" />
+      {[
+        [55, 21, 5, 4, '#c9c2b4'],
+        [62, 20, 6, 4, '#b5543c'],
+        [58, 27, 5, 4, '#d8d2c4'],
+        [66, 27, 5, 4, '#a9503a'],
+      ].map(([x, y, w, h, c]) => (
+        <rect key={`${x}-${y}`} x={x as number} y={y as number} width={w as number} height={h as number} rx="0.6" fill={c as string} />
+      ))}
+      <path d="M0 34 C20 30 36 36 52 30" fill="none" stroke="#b79d6e" strokeWidth="1.6" strokeLinecap="round" />
+      <rect y="56" width="96" height="8" fill="#2b4626" />
     </svg>
   );
 }

@@ -24,6 +24,7 @@ import { useMapSettings, type MapMode } from '../lib/mapSettings';
 import {
   buildMapStyle,
   CONTOUR_SOURCE,
+  isFlatMode,
   MAP_SOURCES,
   MODE_PITCH,
   patternForId,
@@ -194,8 +195,8 @@ function fitPadding(map: MapLibre): PaddingOptions {
 }
 
 function setRotation(map: MapLibre, mode: MapMode) {
-  // No 2D o mapa fica sempre com o norte para cima e sem inclinação.
-  const free = mode !== '2d';
+  // No 2D e no satélite o mapa fica sempre com o norte para cima e sem inclinação.
+  const free = !isFlatMode(mode);
   for (const handler of [map.dragRotate, map.touchPitch]) {
     if (free) handler.enable();
     else handler.disable();
@@ -258,7 +259,7 @@ export function PlantMap({ layersOpen, onToggleLayers, layersButtonRef }: PlantM
         style: withAreaLayers(buildMapStyle(initialTheme, initial)),
         ...(areaRef.current ? { bounds: areaRef.current, fitBoundsOptions: { padding: 40 } } : { center: DEFAULT_CENTER, zoom: 12 }),
         pitch: MODE_PITCH[initial.mode],
-        bearing: initial.mode === '2d' ? 0 : TILTED_BEARING,
+        bearing: isFlatMode(initial.mode) ? 0 : TILTED_BEARING,
         maxPitch: 70,
         attributionControl: { compact: false },
         cancelPendingTileRequestsWhileZooming: true,
@@ -354,7 +355,7 @@ export function PlantMap({ layersOpen, onToggleLayers, layersButtonRef }: PlantM
     });
     if (previousMode !== mode) {
       setRotation(map, mode);
-      const tilted = mode !== '2d';
+      const tilted = !isFlatMode(mode);
       map.easeTo({
         pitch: MODE_PITCH[mode],
         bearing: tilted ? map.getBearing() || TILTED_BEARING : 0,
@@ -363,9 +364,13 @@ export function PlantMap({ layersOpen, onToggleLayers, layersButtonRef }: PlantM
     }
   }, [theme, mode, labels, trees]);
 
-  // Modo topográfico: as curvas acompanham o mapa. A cor de base do vidro também muda (veja global.css).
+  // Foto de satélite: a cor de base do vidro muda (veja global.css). No topográfico, as curvas acompanham o mapa.
   useEffect(() => {
     const root = document.documentElement;
+    if (mode === 'satelite') {
+      root.dataset.mapStyle = 'satelite';
+      return () => void delete root.dataset.mapStyle;
+    }
     if (mode !== 'topo') {
       delete root.dataset.mapStyle;
       return;
@@ -459,7 +464,7 @@ export function PlantMap({ layersOpen, onToggleLayers, layersButtonRef }: PlantM
     else void document.documentElement.requestFullscreen?.();
   };
 
-  const tilted = mode !== '2d';
+  const tilted = !isFlatMode(mode);
   const showCompass = tilted || Math.abs(bearing) > 0.5;
 
   return (

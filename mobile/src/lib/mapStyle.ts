@@ -126,7 +126,7 @@ function reliefBands(): Expr {
   return expr as Expr;
 }
 
-/** Nomes de rios, ruas, bairros e cidades (a mesma lista nos quatro modos, só muda a cor). */
+/** Nomes de rios, ruas, bairros e cidades (a mesma lista em todos os modos, só muda a cor). */
 function labelLayers(c: { label: string; halo: string; road: string; water: string }): Layers {
   return [
     {
@@ -180,6 +180,7 @@ function labelLayers(c: { label: string; halo: string; road: string; water: stri
  */
 export function buildMapStyle(mode: MapMode, scheme: MapScheme = 'dark'): StyleSpecification {
   if (mode === 'topo') return topoStyle();
+  if (mode === 'satelite') return satelliteStyle(scheme);
   const C = scheme === 'light' ? LIGHT : DARK;
   const SHADE = SHADES[scheme];
   const relief = mode === 'relevo';
@@ -401,36 +402,47 @@ const LIGHT_MAP_STYLE = buildMapStyle('2d', 'light');
 export const mapStyleFor = (scheme: MapScheme) => (scheme === 'light' ? LIGHT_MAP_STYLE : MAP_STYLE);
 
 /**
- * Foto de satélite (Esri World Imagery): ajuda a desenhar o contorno exato de um sítio ou plantio. Por cima vão os
- * limites de estados e países e os mesmos nomes do mapa comum, em branco com contorno escuro para ler sobre a foto.
+ * Foto de satélite (Esri World Imagery) em cores reais: é o modo Satélite do mapa e ajuda a desenhar o contorno
+ * exato de um sítio ou plantio. Por cima vão os limites de estados e países e os mesmos nomes do mapa comum, em
+ * branco com contorno escuro para ler sobre a foto. No tema escuro a foto fica um pouco menos clara.
  */
-export const SATELLITE_STYLE: StyleSpecification = {
-  version: 8,
-  glyphs: GLYPHS,
-  sources: {
-    omt: { type: 'vector', url: TILES },
-    satellite: {
-      type: 'raster',
-      tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
-      tileSize: 256,
-      maxzoom: 19,
-      attribution: 'Imagem: Esri, Maxar, Earthstar Geographics',
+function satelliteStyle(scheme: MapScheme): StyleSpecification {
+  return {
+    version: 8,
+    name: `meu-plantio-satelite-${scheme}`,
+    glyphs: GLYPHS,
+    sources: {
+      omt: { type: 'vector', url: TILES },
+      satellite: { type: 'raster', tiles: [SATELLITE_TILES], tileSize: 256, maxzoom: 19, attribution: SATELLITE_ATTRIBUTION },
     },
-  },
-  layers: [
-    { id: 'background', type: 'background', paint: { 'background-color': DARK.land } },
-    { id: 'satellite', type: 'raster', source: 'satellite' },
-    {
-      id: 'boundary',
-      type: 'line',
-      source: 'omt',
-      'source-layer': 'boundary',
-      filter: ['<=', ['get', 'admin_level'], 4],
-      paint: { 'line-color': 'rgba(255,255,255,0.55)', 'line-width': 1.2, 'line-dasharray': [3, 2] },
-    },
-    ...labelLayers({ label: '#ffffff', halo: 'rgba(0,0,0,0.8)', road: '#f2f2f2', water: '#c4e8ff' }),
-  ],
-} as StyleSpecification;
+    layers: [
+      { id: 'background', type: 'background', paint: { 'background-color': scheme === 'light' ? '#46593f' : '#2a3a27' } },
+      {
+        id: 'satellite',
+        type: 'raster',
+        source: 'satellite',
+        paint: {
+          'raster-saturation': 0.08,
+          'raster-contrast': 0.06,
+          'raster-brightness-max': scheme === 'light' ? 1 : 0.9,
+          'raster-fade-duration': 150,
+        },
+      },
+      {
+        id: 'boundary',
+        type: 'line',
+        source: 'omt',
+        'source-layer': 'boundary',
+        filter: ['<=', ['get', 'admin_level'], 4],
+        paint: { 'line-color': 'rgba(255,255,255,0.55)', 'line-width': 1.2, 'line-dasharray': [3, 2] },
+      },
+      ...labelLayers({ label: '#ffffff', halo: 'rgba(0,0,0,0.8)', road: '#f2f2f2', water: '#c4e8ff' }),
+    ],
+  } as StyleSpecification;
+}
+
+/** A foto de satélite dos seletores de local e de área. */
+export const SATELLITE_STYLE = satelliteStyle('dark');
 
 /** Cores das áreas nos mapas: núcleo em verde, plantios em âmbar. */
 export const AREA_COLORS = { nucleo: '#4BE38F', plantio: '#F5B83D' } as const;

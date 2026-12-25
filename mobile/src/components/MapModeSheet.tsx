@@ -1,12 +1,13 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { GlassModal, PressableScale } from '@/components/glass';
 import { AppIcon, type AppIconName } from '@/components/AppIcon';
-import { MAP_MODES, setMapMode, useMapMode, type MapMode } from '@/lib/mapSettings';
+import { isFlatMode, MAP_MODES, setMapMode, useMapMode, type MapMode } from '@/lib/mapSettings';
 import { brand, fonts, spacing, type Palette } from '@/theme/tokens';
 import { useColors, useStyles } from '@/theme/ThemeProvider';
 
 const MODES: Record<MapMode, { label: string; hint: string; icon: AppIconName; color: string }> = {
   '2d': { label: 'Plano', hint: 'O mapa de sempre, visto de cima', icon: 'map', color: '#4BE38F' },
+  satelite: { label: 'Satélite', hint: 'Foto real, vista de cima', icon: 'earth', color: '#8CC4FF' },
   '3d': { label: '3D', hint: 'Inclinado, com os prédios em pé', icon: 'building', color: brand.sage },
   relevo: { label: 'Relevo', hint: 'Cores pela altitude e sombra das encostas', icon: 'mountains', color: brand.warning },
   topo: { label: 'Topográfico', hint: 'Satélite com as curvas de nível', icon: 'compass', color: '#6FE3D8' },
@@ -51,7 +52,7 @@ export function MapModeSheet({ visible, onClose }: { visible: boolean; onClose: 
         })}
       </View>
       <Text style={styles.foot}>
-        {mode === '2d'
+        {isFlatMode(mode)
           ? 'Nos outros modos, arraste com dois dedos para cima ou para baixo para inclinar o mapa.'
           : 'Arraste com dois dedos para cima ou para baixo para inclinar o mapa.'}
       </Text>

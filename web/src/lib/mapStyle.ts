@@ -17,12 +17,14 @@ export const MAP_SOURCES = {
   font: env.VITE_MAP_FONT || 'Noto Sans',
   terrain: env.VITE_MAP_TERRAIN_URL || 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
   terrainEncoding: (env.VITE_MAP_TERRAIN_ENCODING === 'mapbox' ? 'mapbox' : 'terrarium') as 'mapbox' | 'terrarium',
-  /** Imagem de satélite do modo topográfico (tiles raster com {z}/{x}/{y} ou {z}/{y}/{x}). */
+  /** Imagem de satélite dos modos satélite e topográfico (tiles raster com {z}/{x}/{y} ou {z}/{y}/{x}). */
   satellite: env.VITE_MAP_SATELLITE_URL || 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
   satelliteAttribution: env.VITE_MAP_SATELLITE_ATTRIBUTION || (env.VITE_MAP_SATELLITE_URL ? '' : ESRI_ATTRIBUTION),
 };
 
-export const MODE_PITCH: Record<MapMode, number> = { '2d': 0, '3d': 55, relevo: 62, topo: 50 };
+export const MODE_PITCH: Record<MapMode, number> = { '2d': 0, satelite: 0, '3d': 55, relevo: 62, topo: 50 };
+/** Modos vistos de cima, com o norte para cima e sem inclinar (2D e satélite). */
+export const isFlatMode = (mode: MapMode) => MODE_PITCH[mode] === 0;
 /** Manaus é quase plana: o terreno sobe um pouco mais que o real para o relevo aparecer. */
 const TERRAIN_EXAGGERATION = 2.5;
 /** Fonte GeoJSON das curvas de nível do modo topográfico (preenchida por lib/contours). */
@@ -325,9 +327,10 @@ export function treeImageId(theme: ThemeMode, density: 'dense' | 'sparse') {
  */
 export function buildMapStyle(theme: ThemeMode, settings: MapSettings): StyleSpecification {
   if (settings.mode === 'topo') return buildTopoStyle(theme, settings);
+  if (settings.mode === 'satelite') return buildSatelliteStyle(theme, settings);
   const p = mapPalette(theme);
   const relief = settings.mode === 'relevo';
-  const extruded = settings.mode !== '2d';
+  const extruded = !isFlatMode(settings.mode);
   const labels = settings.labels ? 'visible' : 'none';
   const trees = settings.trees ? 'visible' : 'none';
   const omt = 'omt';
@@ -864,6 +867,43 @@ function buildTopoStyle(theme: ThemeMode, settings: MapSettings): StyleSpecifica
   addTerrain(style);
   style.sky = skyOf(t.sky);
   return style;
+}
+
+/**
+ * Visão por satélite: a foto em cores reais, vista de cima, com os nomes por cima (se ligados) e o contorno da
+ * região. Sem ruas nem água desenhadas: a foto já mostra tudo. A mesma foto nos dois temas; no escuro, um
+ * pouco mais baixa, para não ofuscar ao lado dos painéis.
+ */
+function buildSatelliteStyle(theme: ThemeMode, settings: MapSettings): StyleSpecification {
+  const dark = theme === 'dark';
+  const labels = settings.labels ? 'visible' : 'none';
+  const layers: LayerSpecification[] = [
+    { id: 'background', type: 'background', paint: { 'background-color': dark ? '#1f2a1f' : '#3f4f3a' } },
+    {
+      id: 'satellite',
+      type: 'raster',
+      source: 'satellite',
+      paint: {
+        'raster-saturation': 0.08,
+        'raster-contrast': 0.06,
+        'raster-brightness-max': dark ? 0.9 : 1,
+        'raster-fade-duration': 150,
+      },
+    },
+    ...regionOutlineLayers('#e9ffe0'),
+    ...labelLayers({ label: '#ffffff', labelHalo: 'rgba(0, 0, 0, 0.72)', roadLabel: '#f4f4f0', waterLabel: '#dff4ff' }, labels),
+  ];
+  return {
+    version: 8,
+    name: `meu-plantio-${theme}-satelite`,
+    glyphs: MAP_SOURCES.glyphs,
+    sources: {
+      omt: { type: 'vector', url: MAP_SOURCES.vector },
+      satellite: { type: 'raster', tiles: [MAP_SOURCES.satellite], tileSize: 256, maxzoom: 18, attribution: MAP_SOURCES.satelliteAttribution },
+      [REGION_SOURCE]: emptyGeoJson(),
+    },
+    layers,
+  };
 }
 
 /* ---------- Árvores desenhadas (padrão de preenchimento das matas e parques) ---------- */
