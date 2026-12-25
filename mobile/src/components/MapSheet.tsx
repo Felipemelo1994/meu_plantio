@@ -82,8 +82,11 @@ export function MapSheet({
   }, []);
   const drag = useSharedValue(initialExpanded ? 0 : rest);
   const start = useSharedValue(initialExpanded ? 0 : rest);
+  const kbClosed = useSharedValue(false); // o teclado já foi fechado neste arrasto
+  const hideKeyboard = () => Keyboard.dismiss();
 
   const moveTo = (open: boolean) => {
+    if (!open) Keyboard.dismiss();
     drag.set(withSpring(open ? 0 : rest, SPRING));
     setExpanded(open);
   };
@@ -103,9 +106,15 @@ export function MapSheet({
     onActivate: () => {
       'worklet';
       start.set(drag.value);
+      kbClosed.set(false);
     },
     onUpdate: (e) => {
       'worklet';
+      // Baixando o painel, de qualquer altura: fecha o teclado na hora, sem esperar soltar
+      if (e.translationY > 0 && !kbClosed.value) {
+        kbClosed.set(true);
+        scheduleOnRN(hideKeyboard);
+      }
       const v = start.value + e.translationY;
       // Acima do topo resiste (como um elástico)
       drag.set(v < 0 ? v * 0.2 : v);

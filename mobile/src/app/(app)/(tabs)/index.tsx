@@ -218,6 +218,7 @@ export default function HomeScreen() {
 
   const y = useSharedValue(MID);
   const start = useSharedValue(MID);
+  const kbClosed = useSharedValue(false); // o teclado já foi fechado neste arrasto
   const selP = useSharedValue(0); // 0 → folha; 1 → cartão rápido
   const cardH = useSharedValue(330);
   const colH = useSharedValue(240);
@@ -251,15 +252,27 @@ export default function HomeScreen() {
     return () => sub.remove();
   }, [selectedId, panelOpen]);
 
+  // Folha saiu do alto (arrastada, pelo atalho ou pelo botão): o teclado da busca fecha junto
+  useEffect(() => {
+    if (snap !== 'full') Keyboard.dismiss();
+  }, [snap]);
+  const hideKeyboard = () => Keyboard.dismiss();
+
   const pan = usePanGesture({
     activeOffsetY: [-8, 8],
     failOffsetX: [-20, 20],
     onActivate: () => {
       'worklet';
       start.set(y.value);
+      kbClosed.set(false);
     },
     onUpdate: (e) => {
       'worklet';
+      // Baixando a folha, de qualquer altura: fecha o teclado na hora, sem esperar soltar
+      if (e.translationY > 0 && !kbClosed.value) {
+        kbClosed.set(true);
+        scheduleOnRN(hideKeyboard);
+      }
       let v = start.value + e.translationY;
       // Passou dos limites: resiste (como um elástico)
       if (v < FULL) v = FULL - (FULL - v) * 0.2;
