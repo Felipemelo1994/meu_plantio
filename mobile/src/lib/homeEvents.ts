@@ -5,7 +5,8 @@ import { useSyncExternalStore } from 'react';
  * Os de baixo (ex.: Usuários → um usuário) ficam empilhados: voltar fecha o de cima e mostra o anterior.
  */
 export type Panel =
-  | { kind: 'detail'; id: string }
+  /** `peek`: abre na altura do meio, com o mapa à mostra (outra planta tocada no mapa com os detalhes abertos). */
+  | { kind: 'detail'; id: string; peek?: boolean }
   | { kind: 'edit'; id: string }
   | { kind: 'add' }
   | { kind: 'scan' }

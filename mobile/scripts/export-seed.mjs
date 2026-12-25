@@ -17,6 +17,7 @@ const OUT = new URL('../src/lib/local/seedData.ts', import.meta.url);
 const sql = `select json_build_object(
   'regions', (select coalesce(json_agg(r), '[]') from regions r),
   'nucleos', (select coalesce(json_agg(n), '[]') from nucleos n),
+  'plantios', (select coalesce(json_agg(pl), '[]') from plantios pl),
   'users', (select coalesce(json_agg(u), '[]') from users u),
   'plants', (select coalesce(json_agg(p), '[]') from plants p),
   'fertilizations', (select coalesce(json_agg(f), '[]') from fertilizations f)
@@ -38,8 +39,10 @@ const seed = {
     name: n.name,
     regionId: n.region_id,
     fertilizationPeriodMonths: n.fertilization_period_months,
+    area: n.area ?? null,
     createdAt: iso(n.created_at),
   })),
+  plantios: data.plantios.map((p) => ({ id: p.id, nucleoId: p.nucleo_id, name: p.name, area: p.area, createdAt: iso(p.created_at) })),
   users: data.users.map((u) => ({
     id: u.id,
     name: u.name,
@@ -66,6 +69,7 @@ const seed = {
     finishReason: p.finish_reason,
     finishDescription: p.finish_description,
     nucleoId: p.nucleo_id,
+    plantioId: p.plantio_id,
     createdById: p.created_by_id,
     createdAt: iso(p.created_at),
   })),

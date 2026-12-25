@@ -1,14 +1,18 @@
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { Camera, Map, Marker, type CameraRef, type LngLatBounds, type MapRef, type ViewPadding } from '@maplibre/maplibre-react-native';
-import { GlassLayer } from './glass/GlassLayer';
-import { Ionicons } from '@expo/vector-icons';
+import { AreaLayers, type AreaShape } from './AreaLayers';
+import { ContourLayers, RegionOutline, useMapModeProps } from './MapModeLayers';
+import { FrostGlass } from './glass/FrostGlass';
+import { AppIcon } from '@/components/AppIcon';
 import { LeafStamp } from './LeafStamp';
 import { statusMeta } from './ui';
 import type { Plant } from '@/lib/api';
-import { MAP_STYLE } from '@/lib/mapStyle';
-import { brand, fonts } from '@/theme/tokens';
+import type { ContourView } from '@/lib/contours';
+import { mapStyleFor } from '@/lib/mapStyle';
+import { brand, fonts, type Palette } from '@/theme/tokens';
+import { useColors, useStyles } from '@/theme/ThemeProvider';
 
 export interface Coords {
   latitude: number;
@@ -21,7 +25,6 @@ export interface Coords {
  */
 export const interactiveProps = {
   style: StyleSheet.absoluteFill,
-  mapStyle: MAP_STYLE,
   androidView: 'texture',
   touchRotate: false,
   touchPitch: false,
@@ -30,7 +33,7 @@ export const interactiveProps = {
   attributionPosition: { bottom: 8, left: 8 },
 } as const;
 
-/** Controle do mapa para quem está de fora (zoom e câmera). */
+/** Controle do mapa para quem está de fora (zoom e câmera). A inclinação segue o modo do mapa. */
 export interface MapHandle {
   zoomBy: (delta: number) => Promise<void>;
   /** Enquadra os pontos deixando livres as bordas cobertas por outros elementos. */
@@ -47,26 +50,44 @@ function boundsOf(points: Coords[]): LngLatBounds {
   return [Math.min(...lngs) - pad, Math.min(...lats) - pad, Math.max(...lngs) + pad, Math.max(...lats) + pad];
 }
 
-/** Refs do mapa e da câmera e o controle montado sobre eles (as refs só são lidas quando um método é chamado). */
-function useMapHandle() {
+/**
+ * Refs do mapa e da câmera e o controle montado sobre eles (as refs só são lidas quando um método é chamado).
+ * `pitch` é a inclinação do modo do mapa: enquadrar e aproximar mantêm a câmera inclinada.
+ */
+function useMapHandle(pitch = 0) {
   const map = useRef<MapRef>(null);
   const camera = useRef<CameraRef>(null);
+  const pitchRef = useRef(pitch);
+  useEffect(() => {
+    pitchRef.current = pitch;
+  }, [pitch]);
+  const tiltTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(tiltTimer.current), []);
   const handle = useMemo<MapHandle>(
     () => ({
       zoomBy: async (delta) => {
         try {
           const z = await map.current?.getZoom();
-          if (z != null) camera.current?.zoomTo(z + delta, { duration: 250 });
+          if (z != null) camera.current?.zoomTo(z + delta, { duration: 250, pitch: pitchRef.current });
         } catch {
           /* mapa ainda não está pronto ou já saiu da tela */
         }
       },
       fit: (points, padding, animated = true) => {
         if (!points.length) return;
-        camera.current?.fitBounds(boundsOf(points), { padding, duration: animated ? 500 : 0 });
+        // O MapLibre nativo erra o zoom ao enquadrar já inclinado (aproxima demais): enquadra plano e depois inclina
+        const duration = animated ? 500 : 0;
+        camera.current?.fitBounds(boundsOf(points), { padding, pitch: 0, duration });
+        clearTimeout(tiltTimer.current);
+        if (pitchRef.current > 0) {
+          tiltTimer.current = setTimeout(
+            () => void camera.current?.setStop({ pitch: pitchRef.current, padding, duration: 500, easing: 'ease' }),
+            duration + 40,
+          );
+        }
       },
       centerOn: (c, padding) => {
-        camera.current?.easeTo({ center: [c.longitude, c.latitude], padding, duration: 450 });
+        camera.current?.easeTo({ center: [c.longitude, c.latitude], padding, pitch: pitchRef.current, duration: 450 });
       },
     }),
     [],
@@ -129,6 +150,10 @@ export function PlantsExploreMap({
   showControls = true,
   mapRef,
   area,
+  shapes,
+  regionUfs,
+  onMapPress,
+  onNavigate,
 }: {
   points: MapPoint[];
   onOpen: (id: string) => void;
@@ -146,15 +171,34 @@ export function PlantsExploreMap({
   showControls?: boolean;
   /** Controle do mapa para quem está de fora (zoom e câmera). */
   mapRef?: RefObject<MapHandle | null>;
-  /** Cantos da região do usuário: enquadrada quando não há plantas com local. */
+  /** Cantos da área a mostrar quando não há plantas com local (núcleo ou região do usuário). */
   area?: Coords[];
+  /** Áreas desenhadas: a do núcleo e as dos plantios. */
+  shapes?: AreaShape[];
+  /** Estados da região em foco: aparecem com o contorno tracejado. */
+  regionUfs?: string[];
+  /** Toque no mapa, fora das plantas. */
+  onMapPress?: () => void;
+  /**
+   * Navegação pelo dedo: `true` quando o usuário começa a arrastar, girar ou dar zoom com a pinça;
+   * `false` assim que nenhum dedo toca mais o mapa (movimentos da câmera feitos pelo app não contam).
+   */
+  onNavigate?: (active: boolean) => void;
 }) {
-  const key = points.map((p) => p.id + p.color).join(',');
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
+  // Muda quando os pontos mudam, ou (sem pontos) quando a área a mostrar chega ou muda
+  const key = points.length
+    ? points.map((p) => p.id + p.color).join(',')
+    : (area ?? []).map((c) => `${c.latitude.toFixed(5)},${c.longitude.toFixed(5)}`).join(';');
   // Sem plantas com local, o mapa mostra a região do usuário
   const fitTarget: Coords[] = points.length ? points : (area ?? []);
   const show = useFocusMount();
-  const { map, camera, handle } = useMapHandle();
+  // Modo do mapa (plano, 3D, relevo ou topográfico): estilo, inclinação e as curvas de nível
+  const { mode, mapStyle, pitch, touchPitch } = useMapModeProps();
+  const { map, camera, handle } = useMapHandle(pitch);
   useImperativeHandle(mapRef, () => handle, [handle]);
+  const [view, setView] = useState<ContourView | null>(null);
   // Planta tocada: mostra a etiqueta em cima dela (tocar na etiqueta abre a planta)
   const [localSelected, setLocalSelected] = useState<string | null>(null);
   const controlled = !!onSelect;
@@ -165,6 +209,29 @@ export function PlantsExploreMap({
   const labeled = zoomedIn ? points : controlled ? [] : points.filter((p) => p.id === selected);
   // O toque num marcador também chega ao mapa: ignora o toque do mapa logo depois
   const markerTap = useRef(false);
+  // Dedos no mapa e se o usuário está navegando com eles (arrastar, pinça, girar)
+  const touching = useRef(false);
+  const navigating = useRef(false);
+  const setNavigating = (active: boolean) => {
+    if (navigating.current === active) return;
+    navigating.current = active;
+    onNavigate?.(active);
+  };
+  const touchEnded = (e: GestureResponderEvent) => {
+    if (e.nativeEvent.touches.length > 0) return;
+    touching.current = false;
+    setNavigating(false);
+  };
+
+  // Trocou de modo: a câmera inclina (ou volta a ficar plana) sem sair do lugar
+  const firstMode = useRef(true);
+  useEffect(() => {
+    if (firstMode.current) {
+      firstMode.current = false;
+      return;
+    }
+    void camera.current?.setStop({ pitch, duration: 600, easing: 'ease' });
+  }, [pitch, camera]);
 
   // Filtro mudou: reenquadra os pontos com animação
   const first = useRef(true);
@@ -187,20 +254,50 @@ export function PlantsExploreMap({
 
   if (Platform.OS === 'web') return <View style={[StyleSheet.absoluteFill, styles.fallback]} />;
   return (
-    <View style={[StyleSheet.absoluteFill, styles.fallback]}>
+    <View
+      style={[StyleSheet.absoluteFill, styles.fallback]}
+      onTouchStart={() => {
+        touching.current = true;
+      }}
+      onTouchEnd={touchEnded}
+      onTouchCancel={touchEnded}
+    >
       {show ? (
         <Map
           ref={map}
           {...interactiveProps}
+          mapStyle={mapStyle}
+          touchPitch={touchPitch}
           onPress={() => {
-            if (!markerTap.current) setSelected(null);
+            if (markerTap.current) return;
+            setSelected(null);
+            onMapPress?.();
           }}
-          onRegionDidChange={(e) => setZoomedIn(e.nativeEvent.zoom >= LABEL_ZOOM)}
+          onRegionWillChange={(e) => {
+            // Só conta com o dedo ainda no mapa (um toque que interrompe uma animação do app não é navegação)
+            if (e.nativeEvent.userInteraction && touching.current) setNavigating(true);
+          }}
+          // Abre plano (enquadrado) e inclina em seguida, no modo inclinado
+          onDidFinishLoadingMap={() => {
+            if (pitch > 0) void camera.current?.setStop({ pitch, padding, duration: 600, easing: 'ease' });
+          }}
+          onRegionDidChange={(e) => {
+            const { zoom, bounds, center } = e.nativeEvent;
+            setZoomedIn(zoom >= LABEL_ZOOM);
+            setView({ zoom, bounds: [bounds[0], bounds[1], bounds[2], bounds[3]], center: [center[0], center[1]] });
+            // Garantia: se o fim do toque não chegou (gesto cancelado), a câmera parada encerra a navegação
+            if (!touching.current) setNavigating(false);
+          }}
         >
           <Camera
             ref={camera}
-            initialViewState={fitTarget.length ? { bounds: boundsOf(fitTarget), padding } : { center: FALLBACK_CENTER, zoom: 12 }}
+            initialViewState={
+              fitTarget.length ? { bounds: boundsOf(fitTarget), padding } : { center: FALLBACK_CENTER, zoom: 12 }
+            }
           />
+          <ContourLayers view={view} enabled={mode === 'topo'} />
+          {regionUfs?.length ? <RegionOutline ufs={regionUfs} mode={mode} /> : null}
+          {shapes?.length ? <AreaLayers areas={shapes} /> : null}
           {points.map((p) => {
             const isSel = p.id === selected && controlled;
             return (
@@ -236,7 +333,7 @@ export function PlantsExploreMap({
                   <Text style={styles.bubbleText} numberOfLines={1}>
                     {p.label ?? 'Planta'}
                   </Text>
-                  <Ionicons name="chevron-forward" size={14} color="#fff" />
+                  <AppIcon name="chevron-forward" size={14} color={colors.text} />
                 </View>
                 <View style={styles.tail} />
               </View>
@@ -269,6 +366,8 @@ export function PlantLocationMap({
   /** Distância dos botões de zoom até a base do mapa. */
   controlsBottom?: number;
 }) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   const show = useFocusMount();
   const { map, camera, handle } = useMapHandle();
 
@@ -277,13 +376,13 @@ export function PlantLocationMap({
   return (
     <View style={[StyleSheet.absoluteFill, styles.fallback]}>
       {show ? (
-        <Map ref={map} {...interactiveProps}>
+        <Map ref={map} {...interactiveProps} mapStyle={mapStyleFor(colors.scheme)}>
           <Camera ref={camera} initialViewState={{ center: [longitude, latitude], zoom: 15, padding: { bottom: bottomInset } }} />
           <Marker lngLat={[longitude, latitude]} anchor="bottom">
             <View style={styles.pin}>
               <View style={styles.bubble}>
                 <View style={styles.dot}>
-                  <LeafStamp size={13} color="#fff" />
+                  <LeafStamp size={13} color={colors.text} />
                 </View>
                 <Text style={styles.bubbleText} numberOfLines={1}>
                   {label}
@@ -303,9 +402,11 @@ export function PlantLocationMap({
 
 /** Botões de aproximar/afastar sobre o mapa. */
 function ZoomControls({ handle, bottom }: { handle: MapHandle; bottom: number }) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   return (
     <View style={[styles.zoom, { bottom }]}>
-      <GlassLayer radius={22} fill={['rgba(10,22,15,0.86)', 'rgba(6,14,9,0.92)']} />
+      <FrostGlass radius={22} />
       <Pressable
         onPress={() => void handle.zoomBy(1)}
         accessibilityRole="button"
@@ -313,7 +414,7 @@ function ZoomControls({ handle, bottom }: { handle: MapHandle; bottom: number })
         style={styles.zoomBtn}
         hitSlop={4}
       >
-        <Ionicons name="add" size={22} color="#fff" />
+        <AppIcon name="add" size={22} color={colors.text} />
       </Pressable>
       <View style={styles.zoomDivider} />
       <Pressable
@@ -323,21 +424,21 @@ function ZoomControls({ handle, bottom }: { handle: MapHandle; bottom: number })
         style={styles.zoomBtn}
         hitSlop={4}
       >
-        <Ionicons name="remove" size={22} color="#fff" />
+        <AppIcon name="remove" size={22} color={colors.text} />
       </Pressable>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  fallback: { backgroundColor: '#0d1a13' },
+const makeStyles = (colors: Palette) => StyleSheet.create({
+  fallback: { backgroundColor: colors.mapLand },
   zoom: { position: 'absolute', right: 16, width: 44, borderRadius: 22, alignItems: 'center', overflow: 'hidden' },
   zoomBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  zoomDivider: { width: 22, height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(255,255,255,0.3)' },
+  zoomDivider: { width: 22, height: StyleSheet.hairlineWidth, backgroundColor: colors.ink(0.3) },
   halo: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   // Planta aberta no cartão rápido: ponto maior com anel claro
-  haloSelected: { width: 46, height: 46, borderRadius: 23, borderWidth: 2, borderColor: 'rgba(255,255,255,0.85)' },
-  point: { width: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#08140D' },
+  haloSelected: { width: 46, height: 46, borderRadius: 23, borderWidth: 2, borderColor: colors.ink(0.85) },
+  point: { width: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: colors.base },
   pointSelected: { width: 30, height: 30, borderRadius: 15 },
   pin: { alignItems: 'center' },
   // Etiqueta acima do ponto: o espaço embaixo deixa a ponta logo acima do ícone da planta
@@ -350,13 +451,13 @@ const styles = StyleSheet.create({
     paddingRight: 12,
     paddingVertical: 4,
     borderRadius: 18,
-    backgroundColor: 'rgba(8,20,13,0.92)',
+    backgroundColor: colors.veil(0.92),
     borderWidth: 1,
     borderColor: 'rgba(120,230,160,0.45)',
     maxWidth: 200,
   },
   dot: { width: 24, height: 24, borderRadius: 12, backgroundColor: brand.accent, alignItems: 'center', justifyContent: 'center' },
-  bubbleText: { color: '#fff', fontFamily: fonts.semibold, fontSize: 12 },
+  bubbleText: { color: colors.text, fontFamily: fonts.semibold, fontSize: 12 },
   tail: {
     width: 0,
     height: 0,
@@ -372,8 +473,8 @@ const styles = StyleSheet.create({
     height: 10,
     borderRadius: 5,
     marginTop: 2,
-    backgroundColor: brand.accentBright,
+    backgroundColor: colors.accentInk,
     borderWidth: 2,
-    borderColor: '#08140D',
+    borderColor: colors.base,
   },
 });

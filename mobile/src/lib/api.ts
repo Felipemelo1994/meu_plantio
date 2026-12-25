@@ -1,10 +1,14 @@
+import type { MapArea, Ring } from './geo';
 import { localApi, setSession, setUnauthorizedHandler } from './local/service';
+
+export type { MapArea, Ring };
 
 /**
  * Dados do app: tudo fica no armazenamento interno do celular (SQLite em ./local), sem servidor.
  * As funções e os tipos são os mesmos de quando o app falava com a API, então as telas não mudaram.
  */
 export { ApiError } from './local/errors';
+export type { ScopeSel } from './local/service';
 export { setUnauthorizedHandler };
 
 /* ---------- Tipos ---------- */
@@ -30,7 +34,33 @@ export interface Nucleo {
 
 /** Região com os núcleos (painel "Regiões e núcleos"). */
 export interface RegionWithNucleos extends Region {
-  nucleos: { id: string; name: string; fertilizationPeriodMonths: number; users: number; activePlants: number }[];
+  nucleos: {
+    id: string;
+    name: string;
+    fertilizationPeriodMonths: number;
+    users: number;
+    activePlants: number;
+    /** Área do núcleo no mapa (núcleos antigos podem não ter). */
+    area: Ring | null;
+    plantios: Plantio[];
+  }[];
+}
+
+/** Área de plantio do núcleo (pode ficar fora da área do núcleo). */
+export interface Plantio {
+  id: string;
+  name: string;
+  area: Ring;
+  activePlants: number;
+}
+
+/** Núcleo como o formulário envia: a lista de plantios é completa (sem id = novo; os que saem são removidos). */
+export interface NucleoInput {
+  name: string;
+  regionId: string;
+  fertilizationPeriodMonths?: number;
+  area?: Ring;
+  plantios?: { id?: string; name: string; area: Ring }[];
 }
 
 export interface User {
@@ -70,7 +100,10 @@ type StatPlant = { id: string; species: string; photoUrl: string | null };
 
 /** Estatísticas do plantio do núcleo (painel aberto pelo cartão de adubamento). */
 export interface NucleoStats {
+  /** O que as estatísticas cobrem: um núcleo (com o período de adubação dele), uma região ou todas. */
   nucleo: { id: string; name: string; periodMonths: number };
+  scope: 'nucleo' | 'region' | 'all';
+  nucleoCount: number;
   total: number;
   active: number;
   finished: number;
@@ -120,6 +153,8 @@ export interface Plant {
   status: 'ATIVA' | 'FINALIZADA';
   finishReason: string | null;
   nucleo: Nucleo;
+  /** Plantio em que a planta está (pelo local). */
+  plantio: { id: string; name: string } | null;
   fertilizations: Fertilization[];
   fertilizationPeriodMonths: number;
   lastFertilizationAt: string | null;
@@ -128,7 +163,9 @@ export interface Plant {
 }
 
 export interface Dashboard {
+  /** O que o resumo cobre: o núcleo (id e nome) ou, numa região ou em todas, só o nome ("2ª Região · Amazonas"). */
   nucleo: Nucleo;
+  scope: 'nucleo' | 'region' | 'all';
   totalPlants: number;
   speciesCount: number;
   fertilized: { count: number; percent: number };

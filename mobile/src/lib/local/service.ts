@@ -4,16 +4,20 @@ import { File } from 'expo-file-system';
 import type {
   Dashboard,
   FertilizationStatus,
+  MapArea,
   Nucleo,
+  NucleoInput,
   NucleoStats,
   Plant,
   PlantInput,
   Region,
   RegionWithNucleos,
+  Ring,
   Role,
   User,
   UserStats,
 } from '../api';
+import { insideRing } from '../geo';
 import { getDb, photosDir } from './db';
 import { ApiError, friendlySqlError, notFound } from './errors';
 
@@ -129,6 +133,21 @@ function ufList(v: unknown) {
   if (list.some((u) => !UFS.includes(u))) throw bad('Estado inválido');
   return [...new Set(list)];
 }
+/** Contorno desenhado no mapa: 3 a 300 pontos [longitude, latitude]; o fechamento repetido sai. */
+function ring(v: unknown, label: string): Ring {
+  if (!Array.isArray(v)) throw bad(`Desenhe a área ${label} no mapa`);
+  const pts = v.map((p) => {
+    const [lon, lat] = Array.isArray(p) ? p.map(Number) : [NaN, NaN];
+    if (!Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon) > 180 || Math.abs(lat) > 90) throw bad(`Área ${label} inválida`);
+    return [lon, lat] as [number, number];
+  });
+  const [first, last] = [pts[0], pts[pts.length - 1]];
+  if (pts.length > 1 && first[0] === last[0] && first[1] === last[1]) pts.pop();
+  if (pts.length < 3) throw bad(`A área ${label} precisa de pelo menos 3 pontos`);
+  if (pts.length > 300) throw bad(`A área ${label} tem pontos demais (máximo 300)`);
+  return pts;
+}
+
 function coord(v: unknown, limit: number) {
   if (v == null) return null;
   const n = Number(v);
@@ -176,7 +195,16 @@ function computeStatus(last: string | null | undefined, periodMonths: number, at
 
 /* ---------- Linhas do banco → objetos da API ---------- */
 type RegionRow = { id: string; number: number; name: string; ufs: string; created_at: string };
-type NucleoRow = { id: string; name: string; region_id: string; fertilization_period_months: number; created_at: string };
+type NucleoRow = {
+  id: string;
+  name: string;
+  region_id: string;
+  fertilization_period_months: number;
+  /** JSON do contorno, ou null. */
+  area: string | null;
+  created_at: string;
+};
+type PlantioRow = { id: string; nucleo_id: string; name: string; area: string; created_at: string };
 type UserRow = {
   id: string;
   name: string;
@@ -204,6 +232,7 @@ type PlantRow = {
   finish_reason: string | null;
   finish_description: string | null;
   nucleo_id: string;
+  plantio_id: string | null;
   created_by_id: string;
   created_at: string;
   updated_at: string;
@@ -260,6 +289,9 @@ async function loadPlants(where: string, ...params: (string | number)[]): Promis
   const marks = ids.map(() => '?').join(',');
   const ferts = await db.getAllAsync<FertRow>(`SELECT * FROM fertilizations WHERE plant_id IN (${marks}) ORDER BY date DESC`, ...ids);
   const nucleos = new Map((await db.getAllAsync<NucleoRow>('SELECT * FROM nucleos')).map((n) => [n.id, n]));
+  const plantioNames = new Map(
+    (await db.getAllAsync<{ id: string; name: string }>('SELECT id, name FROM plantios')).map((p) => [p.id, p.name]),
+  );
   const monitorIds = [...new Set(rows.map((r) => r.monitor_id).filter((x): x is string => !!x))];
   const monitors = new Map(
     monitorIds.length
@@ -297,6 +329,7 @@ async function loadPlants(where: string, ...params: (string | number)[]): Promis
       status: p.status,
       finishReason: p.finish_reason,
       nucleo: { id: p.nucleo_id, name: nucleo?.name ?? '' },
+      plantio: p.plantio_id && plantioNames.has(p.plantio_id) ? { id: p.plantio_id, name: plantioNames.get(p.plantio_id)! } : null,
       fertilizations: own.map((f) => ({ id: f.id, type: f.type, date: f.date })),
       fertilizationPeriodMonths: period,
       lastFertilizationAt: last,
@@ -310,6 +343,64 @@ async function plantOr404(id: string, nucleoId: string) {
   const [p] = await loadPlants('id = ? AND nucleo_id = ?', id, nucleoId);
   if (!p) throw notFound('Planta');
   return p;
+}
+
+/* ---------- Escopo (Coordenadores escolhem o que ver, como no painel web) ---------- */
+
+/** O que o app mostra: todas as regiões, uma região ou um núcleo. Sem escolha, o núcleo do próprio usuário. */
+export type ScopeSel = { kind: 'all' } | { kind: 'region'; id: string } | { kind: 'nucleo'; id: string };
+
+interface Scope {
+  kind: ScopeSel['kind'];
+  /** Núcleos do escopo. */
+  ids: string[];
+  /** Nome do que está sendo mostrado ("Jardim do Norte", "2ª Região · Amazonas", "Todas as regiões"). */
+  name: string;
+  /** O núcleo, quando o escopo é um núcleo só. */
+  nucleo: NucleoRow | null;
+}
+
+/**
+ * Escopo valendo para o usuário, com as mesmas regras do servidor: o Coordenador Geral vê tudo; o Regional, a
+ * própria região (pedir "todas" vira a região dele); o Monitor, só o próprio núcleo. Uma escolha que não vale mais
+ * (núcleo apagado, outra região) volta para o próprio núcleo.
+ */
+async function resolveScope(u: Me, sel?: ScopeSel | null): Promise<Scope> {
+  const db = await getDb();
+  const ownRegion = isGeneral(u) ? null : await regionOfNucleo(u.nucleoId);
+  let want: ScopeSel = sel && isCoordinator(u) ? sel : { kind: 'nucleo', id: u.nucleoId };
+  if (ownRegion && want.kind === 'all') want = { kind: 'region', id: ownRegion };
+
+  if (want.kind === 'nucleo') {
+    const n = await nucleoById(want.id);
+    if (!n || (ownRegion && u.role !== 'MONITOR' && n.region_id !== ownRegion)) {
+      if (sel) return resolveScope(u, null);
+      throw notFound('Núcleo');
+    }
+    return { kind: 'nucleo', ids: [n.id], name: n.name, nucleo: n };
+  }
+  if (want.kind === 'region') {
+    const r = await regionById(want.id);
+    if (!r || (ownRegion && r.id !== ownRegion)) return resolveScope(u, null);
+    const rows = await db.getAllAsync<{ id: string }>('SELECT id FROM nucleos WHERE region_id = ?', r.id);
+    return { kind: 'region', ids: rows.map((x) => x.id), name: `${regionLabel(r.number)} · ${r.name}`, nucleo: null };
+  }
+  const rows = await db.getAllAsync<{ id: string }>('SELECT id FROM nucleos');
+  return { kind: 'all', ids: rows.map((x) => x.id), name: 'Todas as regiões', nucleo: null };
+}
+
+/** Condição SQL "do escopo" para a coluna de núcleo (lista vazia não casa com nada). */
+function inScope(scope: Scope, column = 'nucleo_id'): [string, string[]] {
+  if (!scope.ids.length) return ['0', []];
+  return [`${column} IN (${scope.ids.map(() => '?').join(',')})`, scope.ids];
+}
+
+/** O usuário enxerga este núcleo? (para abrir uma planta de outro núcleo do escopo dele, só para ver) */
+async function canSeeNucleo(u: Me, nucleoId: string) {
+  if (isGeneral(u)) return true;
+  if (u.role === 'MONITOR') return nucleoId === u.nucleoId;
+  const n = await nucleoById(nucleoId);
+  return !!n && n.region_id === (await regionOfNucleo(u.nucleoId));
 }
 
 /** Apaga uma foto do armazenamento interno (só as do próprio app). */
@@ -367,6 +458,91 @@ async function me() {
   return publicUser(u);
 }
 
+/* ---------- Plantios (áreas de plantio do núcleo) ---------- */
+type Db = Awaited<ReturnType<typeof getDb>>;
+type Conn = Pick<Db, 'getAllAsync' | 'runAsync'>;
+
+const parseRing = (json: string | null): Ring | null => (json ? (JSON.parse(json) as Ring) : null);
+
+async function plantiosOf(nucleoId: string, conn?: Conn) {
+  const c = conn ?? (await getDb());
+  const rows = await c.getAllAsync<PlantioRow>('SELECT * FROM plantios WHERE nucleo_id = ?', nucleoId);
+  return rows
+    .map((p) => ({ id: p.id, name: p.name, area: JSON.parse(p.area) as Ring }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+}
+
+/** Plantio que contém o local (o primeiro pelo nome, se as áreas se sobrepõem), ou null. */
+function plantioAt(list: { id: string; area: Ring }[], lat: unknown, lon: unknown) {
+  if (lat == null || lon == null) return null;
+  return list.find((p) => insideRing(Number(lon), Number(lat), p.area))?.id ?? null;
+}
+
+/** Recalcula o plantio de todas as plantas do núcleo (depois de criar, mudar ou remover plantios). */
+async function reassignPlants(nucleoId: string, conn: Conn) {
+  const list = await plantiosOf(nucleoId, conn);
+  const rows = await conn.getAllAsync<{ id: string; latitude: number | null; longitude: number | null; plantio_id: string | null }>(
+    'SELECT id, latitude, longitude, plantio_id FROM plants WHERE nucleo_id = ?',
+    nucleoId,
+  );
+  for (const p of rows) {
+    const next = plantioAt(list, p.latitude, p.longitude);
+    if (next !== p.plantio_id) await conn.runAsync('UPDATE plants SET plantio_id = ? WHERE id = ?', next, p.id);
+  }
+}
+
+type PlantioInput = { id?: string; name: string; area: Ring };
+
+function plantioList(v: unknown): PlantioInput[] {
+  if (!Array.isArray(v)) throw bad('Lista de plantios inválida');
+  if (v.length > 50) throw bad('Plantios demais (máximo 50)');
+  const list = v.map((p: { id?: unknown; name?: unknown; area?: unknown }) => ({
+    ...(typeof p?.id === 'string' && p.id ? { id: p.id } : {}),
+    name: text(p?.name, 2, 'Informe o nome do plantio'),
+    area: ring(p?.area, 'do plantio'),
+  }));
+  const names = list.map((p) => p.name.toLocaleLowerCase('pt-BR'));
+  const i = names.findIndex((n, j) => names.indexOf(n) !== j);
+  if (i >= 0) throw bad(`Há dois plantios com o nome ${list[i].name}`);
+  return list;
+}
+
+/** Deixa os plantios do núcleo iguais à lista: atualiza os com id, cria os novos e remove os que ficaram de fora. */
+async function syncPlantios(nucleoId: string, list: PlantioInput[], conn: Conn) {
+  const own = new Set((await plantiosOf(nucleoId, conn)).map((p) => p.id));
+  if (list.some((p) => p.id && !own.has(p.id))) throw bad('Plantio inválido');
+  const keep = new Set(list.filter((p) => p.id).map((p) => p.id!));
+  for (const id of own) if (!keep.has(id)) await conn.runAsync('DELETE FROM plantios WHERE id = ?', id);
+  for (const p of list) {
+    if (p.id) await conn.runAsync('UPDATE plantios SET name = ?, area = ? WHERE id = ?', p.name, JSON.stringify(p.area), p.id);
+    else
+      await conn.runAsync(
+        'INSERT INTO plantios (id, nucleo_id, name, area, created_at) VALUES (?, ?, ?, ?, ?)',
+        uuid(),
+        nucleoId,
+        p.name,
+        JSON.stringify(p.area),
+        now(),
+      );
+  }
+  await reassignPlants(nucleoId, conn);
+}
+
+/** Áreas dos núcleos do escopo (a de cada núcleo e as dos plantios), para os mapas do app. */
+async function areas(sel?: ScopeSel | null): Promise<MapArea[]> {
+  const db = await getDb();
+  const scope = await resolveScope(await current(), sel);
+  const [where, params] = inScope(scope, 'id');
+  const nucleoRows = await db.getAllAsync<NucleoRow>(`SELECT * FROM nucleos WHERE ${where}`, ...params);
+  const out: MapArea[] = [];
+  for (const n of nucleoRows) {
+    const own = parseRing(n.area);
+    if (own) out.push({ id: n.id, kind: 'nucleo', nucleoId: n.id, name: n.name, area: own });
+    for (const p of await plantiosOf(n.id)) out.push({ id: p.id, kind: 'plantio', nucleoId: n.id, name: p.name, area: p.area });
+  }
+  return out;
+}
+
 /* ---------- Regiões e núcleos ---------- */
 async function nucleos(): Promise<Nucleo[]> {
   const db = await getDb();
@@ -403,6 +579,14 @@ async function regions(): Promise<RegionWithNucleos[]> {
       )
     ).map((r) => [r.nucleo_id, r.n]),
   );
+  const perPlantio = new Map(
+    (
+      await db.getAllAsync<{ plantio_id: string; n: number }>(
+        `SELECT plantio_id, COUNT(*) AS n FROM plants WHERE status = 'ATIVA' AND plantio_id IS NOT NULL GROUP BY plantio_id`,
+      )
+    ).map((r) => [r.plantio_id, r.n]),
+  );
+  const allPlantios = await db.getAllAsync<PlantioRow>('SELECT * FROM plantios');
   return regionRows.map((r) => ({
     ...publicRegion(r),
     nucleos: nucleoRows
@@ -416,6 +600,11 @@ async function regions(): Promise<RegionWithNucleos[]> {
         fertilizationPeriodMonths: n.fertilization_period_months,
         users: users.get(n.id) ?? 0,
         activePlants: plants.get(n.id) ?? 0,
+        area: parseRing(n.area),
+        plantios: allPlantios
+          .filter((p) => p.nucleo_id === n.id)
+          .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+          .map((p) => ({ id: p.id, name: p.name, area: JSON.parse(p.area) as Ring, activePlants: perPlantio.get(p.id) ?? 0 })),
       })),
   }));
 }
@@ -484,28 +673,35 @@ async function nucleoOut(id: string): Promise<Nucleo> {
   return { id: n.id, name: n.name, region: r ? publicRegion(r) : undefined };
 }
 
-async function createNucleo(body: { name: string; regionId: string; fertilizationPeriodMonths?: number }) {
+async function createNucleo(body: NucleoInput) {
   const db = await getDb();
   const u = await current();
   const name = text(body.name, 2, 'Informe o nome do núcleo');
   if (!body.regionId || !(await regionById(body.regionId))) throw bad('Região inválida');
   await assertCanManageRegion(u, body.regionId);
   const period = body.fertilizationPeriodMonths !== undefined ? months(body.fertilizationPeriodMonths) : 3;
+  if (!body.area) throw bad('Desenhe a área do núcleo no mapa');
+  const area = ring(body.area, 'do núcleo');
+  const list = body.plantios ? plantioList(body.plantios) : [];
   const id = uuid();
   await db
-    .runAsync(
-      'INSERT INTO nucleos (id, name, region_id, fertilization_period_months, created_at) VALUES (?, ?, ?, ?, ?)',
-      id,
-      name,
-      body.regionId,
-      period,
-      now(),
-    )
+    .withExclusiveTransactionAsync(async (tx) => {
+      await tx.runAsync(
+        'INSERT INTO nucleos (id, name, region_id, fertilization_period_months, area, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        id,
+        name,
+        body.regionId,
+        period,
+        JSON.stringify(area),
+        now(),
+      );
+      if (list.length) await syncPlantios(id, list, tx);
+    })
     .catch((e) => friendlySqlError(e, `Já existe um núcleo chamado ${name}`));
   return nucleoOut(id);
 }
 
-async function updateNucleo(id: string, body: Partial<{ name: string; regionId: string; fertilizationPeriodMonths: number }>) {
+async function updateNucleo(id: string, body: Partial<NucleoInput>) {
   const db = await getDb();
   const u = await current();
   const n = await nucleoById(id);
@@ -519,8 +715,20 @@ async function updateNucleo(id: string, body: Partial<{ name: string; regionId: 
     regionId = body.regionId;
   }
   const period = body.fertilizationPeriodMonths !== undefined ? months(body.fertilizationPeriodMonths) : n.fertilization_period_months;
+  const area = body.area !== undefined ? JSON.stringify(ring(body.area, 'do núcleo')) : n.area;
+  const list = body.plantios !== undefined ? plantioList(body.plantios) : null;
   await db
-    .runAsync('UPDATE nucleos SET name = ?, region_id = ?, fertilization_period_months = ? WHERE id = ?', name, regionId, period, id)
+    .withExclusiveTransactionAsync(async (tx) => {
+      await tx.runAsync(
+        'UPDATE nucleos SET name = ?, region_id = ?, fertilization_period_months = ?, area = ? WHERE id = ?',
+        name,
+        regionId,
+        period,
+        area,
+        id,
+      );
+      if (list) await syncPlantios(id, list, tx);
+    })
     .catch((e) => friendlySqlError(e, `Já existe um núcleo chamado ${name}`));
   return nucleoOut(id);
 }
@@ -540,16 +748,16 @@ async function deleteNucleo(id: string) {
 /* ---------- Dashboard e estatísticas do núcleo ---------- */
 const pctOf = (total: number) => (n: number) => (total ? Math.round((n / total) * 1000) / 10 : 0);
 
-async function dashboard(): Promise<Dashboard> {
-  const u = await current();
-  const n = await nucleoById(u.nucleoId);
-  if (!n) throw notFound('Núcleo');
-  const active = await loadPlants(`nucleo_id = ? AND status = 'ATIVA'`, u.nucleoId);
+async function dashboard(sel?: ScopeSel | null): Promise<Dashboard> {
+  const scope = await resolveScope(await current(), sel);
+  const [where, params] = inScope(scope);
+  const active = await loadPlants(`${where} AND status = 'ATIVA'`, ...params);
   const counts = { ADUBADA: 0, PROXIMA: 0, NAO_ADUBADA: 0 };
   for (const p of active) counts[p.fertilizationStatus]++;
   const pct = pctOf(active.length);
   return {
-    nucleo: { id: n.id, name: n.name },
+    nucleo: { id: scope.nucleo?.id ?? '', name: scope.name },
+    scope: scope.kind,
     totalPlants: active.length,
     speciesCount: new Set(active.map((p) => p.species.trim().toLowerCase())).size,
     fertilized: { count: counts.ADUBADA, percent: pct(counts.ADUBADA) },
@@ -567,19 +775,25 @@ function tally<T>(items: T[], key: (t: T) => string | null | undefined) {
   return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count }));
 }
 
-async function nucleoStats(): Promise<NucleoStats> {
+async function nucleoStats(sel?: ScopeSel | null): Promise<NucleoStats> {
   const db = await getDb();
-  const u = await current();
-  const n = await nucleoById(u.nucleoId);
-  if (!n) throw notFound('Núcleo');
-  const all = await db.getAllAsync<PlantRow>('SELECT * FROM plants WHERE nucleo_id = ?', u.nucleoId);
+  const scope = await resolveScope(await current(), sel);
+  const [where, params] = inScope(scope);
+  const all = await db.getAllAsync<PlantRow>(`SELECT * FROM plants WHERE ${where}`, ...params);
+  // Cada núcleo tem o seu período de adubação
+  const periods = new Map(
+    (await db.getAllAsync<NucleoRow>(`SELECT * FROM nucleos WHERE ${inScope(scope, 'id')[0]}`, ...params)).map((n) => [
+      n.id,
+      n.fertilization_period_months,
+    ]),
+  );
   const ferts = all.length
     ? await db.getAllAsync<FertRow>(
         `SELECT * FROM fertilizations WHERE plant_id IN (${all.map(() => '?').join(',')}) ORDER BY date DESC`,
         ...all.map((p) => p.id),
       )
     : [];
-  const members = await db.getAllAsync<UserRow>('SELECT * FROM users WHERE nucleo_id = ?', u.nucleoId);
+  const members = await db.getAllAsync<UserRow>(`SELECT * FROM users WHERE ${where}`, ...params);
   const lastOf = new Map<string, string>();
   const countOf = new Map<string, number>();
   for (const f of ferts) {
@@ -588,13 +802,13 @@ async function nucleoStats(): Promise<NucleoStats> {
   }
 
   const at = new Date();
-  const period = n.fertilization_period_months;
+  const period = scope.nucleo?.fertilization_period_months ?? 0;
   const active = all.filter((p) => p.status === 'ATIVA');
   const counts = { ADUBADA: 0, PROXIMA: 0, NAO_ADUBADA: 0 };
   const overdue: NucleoStats['overdue'] = [];
   const upcoming: NucleoStats['upcoming'] = [];
   for (const p of active) {
-    const { status, nextDueAt } = computeStatus(lastOf.get(p.id), period, at);
+    const { status, nextDueAt } = computeStatus(lastOf.get(p.id), periods.get(p.nucleo_id) ?? 3, at);
     counts[status]++;
     const base = { id: p.id, species: p.species, photoUrl: p.photo_url };
     if (status === 'NAO_ADUBADA')
@@ -624,7 +838,9 @@ async function nucleoStats(): Promise<NucleoStats> {
   const ages = active.map((p) => (at.getTime() - new Date(p.planted_at).getTime()) / DAY);
 
   return {
-    nucleo: { id: n.id, name: n.name, periodMonths: period },
+    nucleo: { id: scope.nucleo?.id ?? '', name: scope.name, periodMonths: period },
+    scope: scope.kind,
+    nucleoCount: scope.ids.length,
     total: all.length,
     active: active.length,
     finished: all.length - active.length,
@@ -659,16 +875,21 @@ async function nucleoStats(): Promise<NucleoStats> {
 }
 
 /* ---------- Plantas ---------- */
-async function plants(q = '') {
-  const u = await current();
+async function plants(q = '', sel?: ScopeSel | null) {
+  const scope = await resolveScope(await current(), sel);
+  const [where, params] = inScope(scope);
   const term = q.trim();
   return term
-    ? loadPlants(`nucleo_id = ? AND status = 'ATIVA' AND species LIKE ?`, u.nucleoId, `%${term}%`)
-    : loadPlants(`nucleo_id = ? AND status = 'ATIVA'`, u.nucleoId);
+    ? loadPlants(`${where} AND status = 'ATIVA' AND species LIKE ?`, ...params, `%${term}%`)
+    : loadPlants(`${where} AND status = 'ATIVA'`, ...params);
 }
 
+/** Uma planta: a do próprio núcleo ou, para Coordenadores, de outro núcleo do escopo deles (só para ver). */
 async function plant(id: string) {
-  return plantOr404(id, (await current()).nucleoId);
+  const u = await current();
+  const [p] = await loadPlants('id = ?', id);
+  if (!p || !(await canSeeNucleo(u, p.nucleo.id))) throw notFound('Planta');
+  return p;
 }
 
 function plantFields(body: Partial<PlantInput>, partial: boolean) {
@@ -691,7 +912,8 @@ async function createPlant(body: PlantInput) {
   if (fields.monitor_id && !(await userRow(String(fields.monitor_id)))) throw bad('Monitor inválido');
   const id = uuid();
   const at = now();
-  const cols = { id, ...fields, nucleo_id: u.nucleoId, created_by_id: u.id, created_at: at, updated_at: at };
+  const plantio_id = plantioAt(await plantiosOf(u.nucleoId), fields.latitude, fields.longitude);
+  const cols = { id, ...fields, nucleo_id: u.nucleoId, plantio_id, created_by_id: u.id, created_at: at, updated_at: at };
   const keys = Object.keys(cols);
   await db.withExclusiveTransactionAsync(async (tx) => {
     await tx.runAsync(`INSERT INTO plants (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`, ...Object.values(cols));
@@ -717,6 +939,12 @@ async function updatePlant(id: string, body: Partial<PlantInput>) {
   const u = await current();
   const before = await plantOr404(id, u.nucleoId);
   const fields = plantFields(body, true);
+  // Local mudou: a planta pode ter mudado de plantio
+  if ('latitude' in fields || 'longitude' in fields) {
+    const lat = 'latitude' in fields ? fields.latitude : before.latitude;
+    const lon = 'longitude' in fields ? fields.longitude : before.longitude;
+    fields.plantio_id = plantioAt(await plantiosOf(u.nucleoId), lat, lon);
+  }
   const keys = Object.keys(fields);
   if (keys.length) {
     await db.runAsync(
@@ -1028,6 +1256,7 @@ export const localApi = {
   createNucleo,
   updateNucleo,
   deleteNucleo,
+  areas,
   dashboard,
   nucleoStats,
   plants,

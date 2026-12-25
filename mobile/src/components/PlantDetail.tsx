@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Image, Linking, Platform, Share, StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import QRCode from 'react-native-qrcode-svg';
 import Animated, { FadeIn } from 'react-native-reanimated';
@@ -8,13 +7,13 @@ import { DateField, GlassButton, GlassInput, GlassModal } from '@/components/gla
 import { SheetChip } from '@/components/sheet';
 import { ArcGauge, TickDial, WaveGauge } from '@/components/profile/Gauges';
 import { CoverHeader, GaugeItem, InfoTile, SectionTitle, Segmented } from '@/components/profile/ProfileView';
-import { FERTILIZER_ICON } from '@/components/AppIcon';
+import { FERTILIZER_ICON, NUCLEO_ICON, AppIcon, type AppIconName } from '@/components/AppIcon';
 import { LeafStamp } from '@/components/LeafStamp';
 import { statusMeta } from '@/components/ui';
 import { api, plantQrValue, type Plant } from '@/lib/api';
 import { formatDate } from '@/lib/format';
-import { useTheme } from '@/theme/ThemeProvider';
-import { brand, fonts, radius, spacing, type as t } from '@/theme/tokens';
+import { useTheme, useColors, useStyles } from '@/theme/ThemeProvider';
+import { brand, fonts, radius, spacing, type as t, type Palette } from '@/theme/tokens';
 
 export type ModalKind = 'fertilize' | 'finish' | 'qr' | null;
 
@@ -84,7 +83,21 @@ function gaugeData(plant: Plant) {
  * "Adubar"; abaixo, as abas Adubamento (medidores de idade, adubações e prazo do próximo, o histórico e
  * finalizar) e Informações. `onAction` abre o modal de adubar ou finalizar.
  */
-export function PlantDetailContent({ plant, onAction }: { plant: Plant; onAction: (kind: 'fertilize' | 'finish') => void }) {
+/**
+ * Conteúdo dos detalhes da planta. `readOnly`: planta de outro núcleo, aberta por um Coordenador só para ver
+ * (adubar e finalizar ficam com quem é do núcleo, como no servidor).
+ */
+export function PlantDetailContent({
+  plant,
+  onAction,
+  readOnly = false,
+}: {
+  plant: Plant;
+  onAction: (kind: 'fertilize' | 'finish') => void;
+  readOnly?: boolean;
+}) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   const [tab, setTab] = useState<Tab>('fert');
   const hasLocation = plant.latitude != null && plant.longitude != null;
   const finished = plant.status === 'FINALIZADA';
@@ -100,18 +113,21 @@ export function PlantDetailContent({ plant, onAction }: { plant: Plant; onAction
             <Image source={{ uri: plant.photoUrl }} style={styles.photo} accessibilityLabel={plant.species} />
           ) : (
             <LinearGradient colors={['#1F5A37', '#0B2617']} style={[styles.photo, styles.photoEmpty]}>
-              <LeafStamp size={64} color={brand.mint} />
+              <LeafStamp size={64} color={colors.vivid(brand.mint)} />
             </LinearGradient>
           )
         }
         title={plant.species}
         meta={[
           { icon: status.icon, color: status.color, text: finished ? 'Finalizada' : status.label },
-          { icon: 'calendar', color: brand.warning, text: `Plantada em ${shortDate(plant.plantedAt)}` },
+          { icon: 'calendar', color: colors.vivid(brand.warning), text: `Plantada em ${shortDate(plant.plantedAt)}` },
+          ...(readOnly ? [{ icon: NUCLEO_ICON as AppIconName, color: colors.accentInk, text: `Núcleo ${plant.nucleo.name}` }] : []),
         ]}
-        about={`Plantada por ${plant.planterName}${plant.monitor ? `\nAcompanhada por ${plant.monitor.name}` : ''}`}
+        about={`Plantada por ${plant.planterName}${plant.monitor ? `\nAcompanhada por ${plant.monitor.name}` : ''}${
+          readOnly ? '\nSó quem é deste núcleo registra adubações e finaliza a planta.' : ''
+        }`}
         action={
-          !finished ? (
+          !finished && !readOnly ? (
             <View style={styles.center}>
               <SheetChip icon={FERTILIZER_ICON} label="Adubar" accent onPress={() => onAction('fertilize')} />
             </View>
@@ -167,11 +183,11 @@ export function PlantDetailContent({ plant, onAction }: { plant: Plant; onAction
             )}
           </View>
 
-          {!finished ? (
+          {!finished && !readOnly ? (
             <GlassButton
               variant="secondary"
               title="Finalizar planta"
-              icon={<Ionicons name="flag-outline" size={18} color={brand.danger} />}
+              icon={<AppIcon name="flag-outline" size={18} color={brand.danger} />}
               onPress={() => onAction('finish')}
             />
           ) : null}
@@ -180,7 +196,7 @@ export function PlantDetailContent({ plant, onAction }: { plant: Plant; onAction
         <Animated.View key="info" entering={FadeIn.duration(220)} style={styles.section}>
           <View style={styles.list}>
             <SectionTitle>Informações da planta</SectionTitle>
-            <InfoTile icon="leaf" color={brand.accentBright} label="Espécie" value={plant.species} />
+            <InfoTile icon="leaf" color={colors.accentInk} label="Espécie" value={plant.species} />
             <View style={styles.row}>
               <InfoTile icon="person" color={brand.sage} label="Plantada por" value={plant.planterName} half />
               <InfoTile icon="eye" color={brand.greenLight} label="Monitor" value={plant.monitor?.name ?? '—'} half />
@@ -192,6 +208,12 @@ export function PlantDetailContent({ plant, onAction }: { plant: Plant; onAction
               value={`${shortDate(plant.plantedAt)} · ${ageLabel(plant.plantedAt)}`}
             />
             <InfoTile
+              icon="shapes"
+              color="#F5B83D"
+              label="Plantio"
+              value={plant.plantio?.name ?? (hasLocation ? 'Fora dos plantios do núcleo' : 'Sem local marcado')}
+            />
+            <InfoTile
               icon="location"
               color={brand.danger}
               label={hasLocation ? 'Local (abrir no mapa)' : 'Local'}
@@ -201,7 +223,7 @@ export function PlantDetailContent({ plant, onAction }: { plant: Plant; onAction
           </View>
           <View style={styles.list}>
             <SectionTitle>Adubamento</SectionTitle>
-            <InfoTile icon="repeat" color={brand.accentBright} label="Período" value={`A cada ${plant.fertilizationPeriodMonths} meses`} />
+            <InfoTile icon="repeat" color={colors.accentInk} label="Período" value={`A cada ${plant.fertilizationPeriodMonths} meses`} />
             <View style={styles.row}>
               <InfoTile
                 icon={FERTILIZER_ICON}
@@ -259,6 +281,8 @@ function FertilizeModal({
   onClose: () => void;
   onDone: (p: Plant) => void;
 }) {
+  const styles = useStyles(makeStyles);
+  const colors = useColors();
   const [type, setType] = useState('');
   const [date, setDate] = useState<Date | null>(null);
   const [busy, setBusy] = useState(false);
@@ -296,10 +320,10 @@ function FertilizeModal({
     >
       <GlassInput label="Tipo do adubo" placeholder="Ex.: Esterco de galinha, Terra preta" value={type} onChangeText={setType} />
       <DateField label="Data do adubamento" value={date} onChange={setDate} placeholder="Hoje" />
-      <Text style={[t.caption, { color: brand.sage }]}>
+      <Text style={[t.caption, { color: colors.vivid(brand.sage) }]}>
         Se não preencher a data de adubamento, esse campo será preenchido com a data atual.
       </Text>
-      {error ? <Text style={[t.caption, { color: brand.danger }]}>{error}</Text> : null}
+      {error ? <Text style={[t.caption, { color: colors.vivid(brand.danger) }]}>{error}</Text> : null}
     </GlassModal>
   );
 }
@@ -316,6 +340,8 @@ function FinishModal({
   onClose: () => void;
   onDone: (p: Plant) => void;
 }) {
+  const styles = useStyles(makeStyles);
+  const colors = useColors();
   const [reason, setReason] = useState('');
   const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
@@ -351,12 +377,13 @@ function FinishModal({
     >
       <GlassInput label="Motivo" placeholder="Ex.: Colheita, planta morreu…" value={reason} onChangeText={setReason} />
       <GlassInput label="Descrição (opcional)" value={description} onChangeText={setDescription} multiline />
-      {error ? <Text style={[t.caption, { color: brand.danger }]}>{error}</Text> : null}
+      {error ? <Text style={[t.caption, { color: colors.vivid(brand.danger) }]}>{error}</Text> : null}
     </GlassModal>
   );
 }
 
 function QrModal({ visible, plant, onClose }: { visible: boolean; plant: Plant; onClose: () => void }) {
+  const styles = useStyles(makeStyles);
   const { colors } = useTheme();
   return (
     <GlassModal
@@ -364,7 +391,7 @@ function QrModal({ visible, plant, onClose }: { visible: boolean; plant: Plant; 
       onClose={onClose}
       title="QR Code da planta"
       icon="qr-code"
-      iconColor={brand.accentBright}
+      iconColor={colors.accentInk}
       description="Cole este QR Code na plaquinha da planta. Ao escanear, o app abre as informações dela."
       actions={
         <>
@@ -388,7 +415,7 @@ function QrModal({ visible, plant, onClose }: { visible: boolean; plant: Plant; 
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   flex: { flex: 1 },
   photo: { width: 112, height: 112, borderRadius: 56 },
   photoEmpty: { alignItems: 'center', justifyContent: 'center' },
@@ -396,11 +423,11 @@ const styles = StyleSheet.create({
   section: { gap: spacing.lg },
   gauges: { flexDirection: 'row', justifyContent: 'space-between' },
   note: { fontFamily: fonts.medium, fontSize: 13, textAlign: 'center', marginTop: -spacing.sm },
-  divider: { height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(255,255,255,0.14)' },
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.ink(0.14) },
   list: { gap: spacing.sm },
   row: { flexDirection: 'row', gap: spacing.sm },
-  empty: { color: 'rgba(255,255,255,0.5)', fontFamily: fonts.regular, fontSize: 13 },
+  empty: { color: colors.ink(0.5), fontFamily: fonts.regular, fontSize: 13 },
   qrWrap: { alignItems: 'center', gap: spacing.sm },
-  qrBg: { padding: spacing.lg, backgroundColor: '#fff', borderRadius: radius.lg },
+  qrBg: { padding: spacing.lg, backgroundColor: '#FFFFFF', borderRadius: radius.lg },
   qrName: { fontFamily: fonts.semibold, fontSize: 16 },
 });

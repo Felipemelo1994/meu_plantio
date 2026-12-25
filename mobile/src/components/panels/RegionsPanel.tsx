@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { GlassButton, GlassInput, GlassModal, GlassSelect, PressableScale } from '@/components/glass';
+import { AppIcon } from '@/components/AppIcon';
+import { AreaPicker } from '@/components/AreaPicker';
+import type { AreaShape } from '@/components/AreaLayers';
+import { GlassButton, GlassInput, GlassModal, GlassModalScroll, GlassSelect, PressableScale } from '@/components/glass';
 import { MapSheet } from '@/components/MapSheet';
 import { MiniCard, SectionTitle } from '@/components/profile/ProfileView';
 import { RoundButton, SheetChip } from '@/components/sheet';
@@ -9,12 +11,21 @@ import { StateShape } from '@/components/StateShape';
 import { EmptyState, Loading, Stepper } from '@/components/ui';
 import { api, type RegionWithNucleos } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { STATES } from '@/lib/brStates';
+import { regionBounds, STATES } from '@/lib/brStates';
+import { formatArea, type Ring } from '@/lib/geo';
+import { AREA_COLORS } from '@/lib/mapStyle';
 import { useFocusQuery } from '@/lib/useAsync';
-import { brand, fonts, spacing } from '@/theme/tokens';
+import { brand, fonts, spacing, type Palette } from '@/theme/tokens';
+import { useColors, useStyles } from '@/theme/ThemeProvider';
 
 type NucleoItem = RegionWithNucleos['nucleos'][number];
 type Form = { kind: 'region'; region?: RegionWithNucleos } | { kind: 'nucleo'; region: RegionWithNucleos; nucleo?: NucleoItem } | null;
+/** Plantio sendo montado no formulário: `id` só nos que já existem; `key` identifica na lista. */
+type DraftPlantio = { key: string; id?: string; name: string; area: Ring; activePlants?: number };
+/** Desenho aberto em tela cheia: a área do núcleo ou um plantio (novo ou da lista). */
+type Picking = { kind: 'nucleo' } | { kind: 'plantio'; plantio: DraftPlantio; isNew: boolean } | null;
+
+let draftKey = 0;
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 /** "Amazonas, Roraima" */
@@ -25,6 +36,8 @@ const stateNames = (ufs: string[]) => ufs.map((uf) => STATES.find((s) => s.uf ==
  * 3ª Região = Porto Velho) e núcleos em qualquer uma; o Coordenador Regional, os núcleos da própria região.
  */
 export function RegionsPanel({ top, fullTop, onClose }: { top: number; fullTop: number; onClose: () => void }) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   const { isGeneral, refresh } = useAuth();
   const { data, loading, error, reload } = useFocusQuery(() => api.regions());
   const [form, setForm] = useState<Form>(null);
@@ -34,6 +47,9 @@ export function RegionsPanel({ top, fullTop, onClose }: { top: number; fullTop: 
   const [ufs, setUfs] = useState<string[]>(['AM']);
   const [regionId, setRegionId] = useState('');
   const [period, setPeriod] = useState(3);
+  const [area, setArea] = useState<Ring>([]);
+  const [plantios, setPlantios] = useState<DraftPlantio[]>([]);
+  const [picking, setPicking] = useState<Picking>(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -54,6 +70,9 @@ export function RegionsPanel({ top, fullTop, onClose }: { top: number; fullTop: 
     setName(nucleo?.name ?? '');
     setRegionId(region.id);
     setPeriod(nucleo?.fertilizationPeriodMonths ?? 3);
+    setArea(nucleo?.area ?? []);
+    setPlantios((nucleo?.plantios ?? []).map((p) => ({ ...p, key: p.id })));
+    setPicking(null);
     setFeedback(null);
     setConfirmDelete(false);
     setForm({ kind: 'nucleo', region, nucleo });
@@ -87,9 +106,30 @@ export function RegionsPanel({ top, fullTop, onClose }: { top: number; fullTop: 
   };
   const saveNucleo = () => {
     if (name.trim().length < 2) return setFeedback('Informe o nome do núcleo');
-    const body = { name: name.trim(), regionId, fertilizationPeriodMonths: period };
     const editing = form?.kind === 'nucleo' ? form.nucleo : undefined;
+    if (!editing && area.length < 3) return setFeedback('Desenhe a área do núcleo no mapa');
+    const body = {
+      name: name.trim(),
+      regionId,
+      fertilizationPeriodMonths: period,
+      ...(area.length >= 3 ? { area } : {}),
+      plantios: plantios.map((p) => ({ ...(p.id ? { id: p.id } : {}), name: p.name, area: p.area })),
+    };
     void run(() => (editing ? api.updateNucleo(editing.id, body) : api.createNucleo(body)));
+  };
+
+  /** Referências no desenho: os outros núcleos da região, o núcleo (ao desenhar plantio) e os outros plantios. */
+  const pickContext = (p: NonNullable<Picking>): AreaShape[] => {
+    const editingId = form?.kind === 'nucleo' ? form.nucleo?.id : undefined;
+    const neighbours = (regions.find((r) => r.id === regionId)?.nucleos ?? [])
+      .filter((n) => n.id !== editingId && n.area)
+      .map((n) => ({ id: n.id, kind: 'nucleo' as const, name: n.name, area: n.area! }));
+    const own: AreaShape[] =
+      p.kind === 'plantio' && area.length >= 3 ? [{ id: 'nucleo', kind: 'nucleo', name: name.trim() || 'Núcleo', area }] : [];
+    const others = plantios
+      .filter((q) => p.kind === 'nucleo' || q.key !== p.plantio.key)
+      .map((q) => ({ id: q.key, kind: 'plantio' as const, name: q.name, area: q.area }));
+    return [...neighbours, ...own, ...others];
   };
 
   const editingRegion = form?.kind === 'region' ? form.region : undefined;
@@ -119,7 +159,7 @@ export function RegionsPanel({ top, fullTop, onClose }: { top: number; fullTop: 
         onClose={close}
         title={confirmDelete ? 'Remover região?' : editingRegion ? `Editar ${editingRegion.label}` : 'Nova região'}
         icon={confirmDelete ? 'trash' : 'map'}
-        iconColor={confirmDelete ? brand.danger : brand.accentBright}
+        iconColor={confirmDelete ? brand.danger : colors.accentInk}
         description={confirmDelete && editingRegion ? `A ${editingRegion.label} (${editingRegion.name}) será removida.` : undefined}
         actions={
           confirmDelete && editingRegion
@@ -184,7 +224,7 @@ export function RegionsPanel({ top, fullTop, onClose }: { top: number; fullTop: 
         onClose={close}
         title={confirmDelete ? 'Remover núcleo?' : editingNucleo ? `Editar ${editingNucleo.name}` : 'Novo núcleo'}
         icon={confirmDelete ? 'trash' : 'leaf'}
-        iconColor={confirmDelete ? brand.danger : brand.accentBright}
+        iconColor={confirmDelete ? brand.danger : colors.accentInk}
         description={confirmDelete && editingNucleo ? `O núcleo ${editingNucleo.name} está vazio e será removido.` : undefined}
         actions={
           confirmDelete && editingNucleo
@@ -206,6 +246,120 @@ export function RegionsPanel({ top, fullTop, onClose }: { top: number; fullTop: 
             <Text style={styles.label}>Adubar a cada</Text>
             <Stepper value={period} min={3} max={6} onChange={setPeriod} />
             <Text style={styles.caption}>{period} meses</Text>
+
+            <Text style={styles.label}>Área do núcleo</Text>
+            <PressableScale
+              onPress={() => setPicking({ kind: 'nucleo' })}
+              scaleTo={0.98}
+              accessibilityRole="button"
+              accessibilityLabel={area.length >= 3 ? 'Editar a área do núcleo' : 'Desenhar a área do núcleo'}
+            >
+              <View style={[styles.areaRow, area.length < 3 && styles.areaRowEmpty]}>
+                <View style={[styles.areaIcon, { backgroundColor: AREA_COLORS.nucleo + '26' }]}>
+                  <AppIcon name="shapes-outline" size={18} color={AREA_COLORS.nucleo} />
+                </View>
+                <View style={styles.flex}>
+                  <Text style={styles.name}>{area.length >= 3 ? formatArea(area) : 'Desenhar no mapa'}</Text>
+                  <Text style={styles.sub}>
+                    {area.length >= 3 ? `${area.length} pontos · tocar para ajustar` : 'Obrigatório para núcleos novos'}
+                  </Text>
+                </View>
+                <AppIcon name="chevron-forward" size={18} color={colors.ink(0.45)} />
+              </View>
+            </PressableScale>
+
+            <View style={styles.plantioHead}>
+              <Text style={[styles.label, styles.flex]}>Plantios{plantios.length ? ` (${plantios.length})` : ''}</Text>
+              <SheetChip
+                icon="add"
+                label="Novo plantio"
+                accent
+                onPress={() =>
+                  setPicking({
+                    kind: 'plantio',
+                    isNew: true,
+                    plantio: { key: `novo-${++draftKey}`, name: `Plantio ${plantios.length + 1}`, area: [] },
+                  })
+                }
+              />
+            </View>
+            <GlassModalScroll style={styles.plantioList} contentContainerStyle={styles.group} nestedScrollEnabled>
+              {plantios.map((p) => (
+                <PressableScale
+                  key={p.key}
+                  onPress={() => setPicking({ kind: 'plantio', isNew: false, plantio: p })}
+                  scaleTo={0.98}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Plantio ${p.name}, editar`}
+                >
+                  <View style={styles.areaRow}>
+                    <View style={[styles.areaIcon, { backgroundColor: AREA_COLORS.plantio + '26' }]}>
+                      <AppIcon name="leaf-outline" size={18} color={AREA_COLORS.plantio} />
+                    </View>
+                    <View style={styles.flex}>
+                      <Text style={styles.name} numberOfLines={1}>
+                        {p.name}
+                      </Text>
+                      <Text style={styles.sub}>
+                        {formatArea(p.area)}
+                        {p.activePlants != null ? ` · ${plural(p.activePlants, 'planta', 'plantas')}` : ' · novo'}
+                      </Text>
+                    </View>
+                    <AppIcon name="create-outline" size={18} color={colors.ink(0.55)} />
+                  </View>
+                </PressableScale>
+              ))}
+            </GlassModalScroll>
+            {!plantios.length ? (
+              <Text style={styles.sub}>
+                Um núcleo pode ter vários plantios, inclusive fora da área dele. Cada planta entra no plantio onde foi marcada.
+              </Text>
+            ) : null}
+
+            {picking ? (
+              <AreaPicker
+                visible
+                title={
+                  picking.kind === 'nucleo' ? `Área de ${name.trim() || 'novo núcleo'}` : picking.isNew ? 'Novo plantio' : 'Editar plantio'
+                }
+                initial={picking.kind === 'nucleo' ? area : picking.plantio.area}
+                initialName={picking.kind === 'plantio' ? picking.plantio.name : undefined}
+                nameLabel={picking.kind === 'plantio' ? 'Nome do plantio' : undefined}
+                color={picking.kind === 'nucleo' ? AREA_COLORS.nucleo : AREA_COLORS.plantio}
+                context={pickContext(picking)}
+                fallback={regionBounds(regions.find((r) => r.id === regionId)?.ufs)}
+                regionUfs={regions.find((r) => r.id === regionId)?.ufs}
+                startOnRegion={picking.kind === 'nucleo'}
+                onClose={() => setPicking(null)}
+                onRemove={
+                  picking.kind === 'plantio' && !picking.isNew
+                    ? () => {
+                        setPlantios((list) => list.filter((q) => q.key !== picking.plantio.key));
+                        setPicking(null);
+                      }
+                    : undefined
+                }
+                onConfirm={({ area: drawn, name: plantioName }) => {
+                  if (picking.kind === 'nucleo') setArea(drawn);
+                  else {
+                    const taken = plantios.some(
+                      (q) => q.key !== picking.plantio.key && q.name.toLocaleLowerCase('pt-BR') === plantioName.toLocaleLowerCase('pt-BR'),
+                    );
+                    if (taken) {
+                      setFeedback(`Já existe um plantio chamado ${plantioName}`);
+                      setPicking(null);
+                      return;
+                    }
+                    const saved = { ...picking.plantio, name: plantioName, area: drawn };
+                    setPlantios((list) =>
+                      list.some((q) => q.key === saved.key) ? list.map((q) => (q.key === saved.key ? saved : q)) : [...list, saved],
+                    );
+                  }
+                  setPicking(null);
+                }}
+              />
+            ) : null}
+
             {canDeleteNucleo ? (
               <GlassButton variant="ghost" size="sm" title="Remover núcleo" onPress={() => setConfirmDelete(true)} />
             ) : null}
@@ -254,7 +408,7 @@ export function RegionsPanel({ top, fullTop, onClose }: { top: number; fullTop: 
                     {stateNames(r.ufs)} · {plural(r.nucleos.length, 'núcleo', 'núcleos')}
                   </Text>
                 </View>
-                {isGeneral ? <Ionicons name="create-outline" size={18} color="rgba(255,255,255,0.55)" /> : null}
+                {isGeneral ? <AppIcon name="create-outline" size={18} color={colors.ink(0.55)} /> : null}
               </View>
             </RegionTileWrap>
 
@@ -268,7 +422,7 @@ export function RegionsPanel({ top, fullTop, onClose }: { top: number; fullTop: 
               >
                 <View style={styles.tile}>
                   <View style={styles.leaf}>
-                    <Ionicons name="leaf" size={18} color={brand.accentBright} />
+                    <AppIcon name="nucleo" size={20} color={colors.accentInk} />
                   </View>
                   <View style={styles.flex}>
                     <Text style={styles.name} numberOfLines={1}>
@@ -277,9 +431,11 @@ export function RegionsPanel({ top, fullTop, onClose }: { top: number; fullTop: 
                     <Text style={styles.sub} numberOfLines={1}>
                       A cada {n.fertilizationPeriodMonths} meses · {plural(n.users, 'pessoa', 'pessoas')} ·{' '}
                       {plural(n.activePlants, 'planta', 'plantas')}
+                      {n.plantios?.length ? ` · ${plural(n.plantios.length, 'plantio', 'plantios')}` : ''}
                     </Text>
+                    {n.area ? null : <Text style={styles.warn}>Sem área no mapa: toque para desenhar</Text>}
                   </View>
-                  <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.45)" />
+                  <AppIcon name="chevron-forward" size={18} color={colors.ink(0.45)} />
                 </View>
               </PressableScale>
             ))}
@@ -310,29 +466,30 @@ function RegionTileWrap({ onPress, label, children }: { onPress?: () => void; la
   );
 }
 
-const TILE = {
-  borderRadius: 18,
-  backgroundColor: 'rgba(255,255,255,0.06)',
-  borderWidth: StyleSheet.hairlineWidth,
-  borderColor: 'rgba(255,255,255,0.12)',
-} as const;
+const tile = (colors: Palette) =>
+  ({
+    borderRadius: 18,
+    backgroundColor: colors.pane,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.paneRim,
+  }) as const;
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   flex: { flex: 1 },
   center: { alignItems: 'center' },
   row: { flexDirection: 'row', gap: spacing.sm },
   narrow: { width: 96 },
   cards: { flexDirection: 'row', gap: spacing.sm },
   group: { gap: spacing.sm },
-  regionTile: { ...TILE, flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md },
-  tile: { ...TILE, flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md, marginLeft: spacing.md },
+  regionTile: { ...tile(colors), flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md },
+  tile: { ...tile(colors), flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md, marginLeft: spacing.md },
   shape: {
     width: 56,
     height: 56,
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: colors.ink(0.05),
   },
   badge: {
     position: 'absolute',
@@ -347,7 +504,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(75,227,143,0.5)',
     alignItems: 'center',
   },
-  badgeText: { color: '#fff', fontFamily: fonts.semibold, fontSize: 12, lineHeight: 17 },
+  badgeText: { color: colors.text, fontFamily: fonts.semibold, fontSize: 12, lineHeight: 17 },
   leaf: {
     width: 40,
     height: 40,
@@ -356,15 +513,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'rgba(35,167,99,0.16)',
   },
-  name: { color: '#fff', fontFamily: fonts.semibold, fontSize: 15, lineHeight: 21 },
-  sub: { color: 'rgba(255,255,255,0.55)', fontFamily: fonts.regular, fontSize: 12, lineHeight: 17 },
-  empty: { color: 'rgba(255,255,255,0.5)', fontFamily: fonts.regular, fontSize: 13, textAlign: 'center', paddingVertical: spacing.sm },
-  preview: { ...TILE, flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md },
-  previewTitle: { color: '#fff', fontFamily: fonts.semibold, fontSize: 20, lineHeight: 26 },
-  previewSub: { color: 'rgba(255,255,255,0.65)', fontFamily: fonts.regular, fontSize: 13 },
-  label: { color: 'rgba(255,255,255,0.6)', fontFamily: fonts.medium, fontSize: 12, marginBottom: -4 },
-  caption: { color: 'rgba(255,255,255,0.55)', fontFamily: fonts.regular, fontSize: 12, textAlign: 'center', marginTop: -8 },
-  err: { color: brand.danger, fontFamily: fonts.medium, fontSize: 13 },
+  name: { color: colors.text, fontFamily: fonts.semibold, fontSize: 15, lineHeight: 21 },
+  sub: { color: colors.ink(0.55), fontFamily: fonts.regular, fontSize: 12, lineHeight: 17 },
+  empty: { color: colors.ink(0.5), fontFamily: fonts.regular, fontSize: 13, textAlign: 'center', paddingVertical: spacing.sm },
+  preview: { ...tile(colors), flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md },
+  previewTitle: { color: colors.text, fontFamily: fonts.semibold, fontSize: 20, lineHeight: 26 },
+  previewSub: { color: colors.ink(0.65), fontFamily: fonts.regular, fontSize: 13 },
+  label: { color: colors.ink(0.6), fontFamily: fonts.medium, fontSize: 12, marginBottom: -4 },
+  caption: { color: colors.ink(0.55), fontFamily: fonts.regular, fontSize: 12, textAlign: 'center', marginTop: -8 },
+  err: { color: colors.vivid(brand.danger), fontFamily: fonts.medium, fontSize: 13 },
+  warn: { color: colors.vivid(brand.warning), fontFamily: fonts.medium, fontSize: 12, lineHeight: 17 },
   ufGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   ufChip: {
     width: 46,
@@ -372,11 +530,16 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: colors.ink(0.06),
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
+    borderColor: colors.ink(0.12),
   },
   ufChipOn: { backgroundColor: brand.accentDeep, borderColor: 'rgba(75,227,143,0.6)' },
-  ufText: { color: 'rgba(255,255,255,0.7)', fontFamily: fonts.semibold, fontSize: 13 },
-  ufTextOn: { color: '#fff' },
+  ufText: { color: colors.ink(0.7), fontFamily: fonts.semibold, fontSize: 13 },
+  ufTextOn: { color: colors.text },
+  areaRow: { ...tile(colors), flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md },
+  areaRowEmpty: { borderStyle: 'dashed', borderColor: 'rgba(75,227,143,0.5)', borderWidth: 1 },
+  areaIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  plantioList: { maxHeight: 220, flexGrow: 0 },
+  plantioHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.xs },
 });
