@@ -1,12 +1,12 @@
 import { useState, type ReactNode } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppIcon } from '@/components/AppIcon';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { GlassField } from './GlassInput';
-import { GlassModal } from './GlassModal';
+import { GlassModal, GlassModalScroll } from './GlassModal';
 import { GlassButton } from './GlassButton';
-import { useTheme } from '@/theme/ThemeProvider';
-import { brand, fonts, spacing } from '@/theme/tokens';
+import { useTheme, useStyles } from '@/theme/ThemeProvider';
+import { brand, fonts, spacing, type Palette } from '@/theme/tokens';
 import { formatDate } from '@/lib/format';
 
 export interface Option<T extends string> {
@@ -34,6 +34,7 @@ export function GlassSelect<T extends string>({
   /** Campo próprio no lugar do padrão (ex.: o campo em pílula das telas de entrada). */
   renderField?: (field: { selectedLabel?: string; open: () => void }) => ReactNode;
 }) {
+  const styles = useStyles(makeStyles);
   const { colors } = useTheme();
   const [open, setOpen] = useState(false);
   const selected = options.find((o) => o.value === value);
@@ -46,7 +47,7 @@ export function GlassSelect<T extends string>({
       )}
       <GlassModal visible={open} onClose={() => setOpen(false)} title={label} presentation="sheet">
         {/* Listas longas (ex.: os 27 estados) rolam dentro do modal */}
-        <ScrollView
+        <GlassModalScroll
           style={options.length > 7 ? styles.scroll : undefined}
           contentContainerStyle={styles.list}
           showsVerticalScrollIndicator={false}
@@ -68,11 +69,11 @@ export function GlassSelect<T extends string>({
                   <Text style={[styles.optLabel, { color: active ? brand.green : colors.text }]}>{o.label}</Text>
                   {o.description ? <Text style={[styles.optDesc, { color: colors.textMuted }]}>{o.description}</Text> : null}
                 </View>
-                {active ? <Ionicons name="checkmark-circle" size={22} color={brand.green} /> : null}
+                {active ? <AppIcon name="checkmark-circle" size={22} color={brand.green} /> : null}
               </Pressable>
             );
           })}
-        </ScrollView>
+        </GlassModalScroll>
       </GlassModal>
     </>
   );
@@ -92,6 +93,7 @@ export function DateField({
   placeholder?: string;
   maximumDate?: Date;
 }) {
+  const styles = useStyles(makeStyles);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Date>(value ?? new Date());
 
@@ -152,7 +154,7 @@ export function DateField({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   flex: { flex: 1 },
   list: { gap: spacing.sm },
   scroll: { maxHeight: 440 },
@@ -163,9 +165,9 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     borderRadius: 18,
     gap: spacing.md,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: colors.pane,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.12)',
+    borderColor: colors.paneRim,
   },
   optionActive: { backgroundColor: 'rgba(35,167,99,0.18)', borderColor: 'rgba(75,227,143,0.45)' },
   optLabel: { fontFamily: fonts.medium, fontSize: 15 },

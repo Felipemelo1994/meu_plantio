@@ -1,0 +1,7 @@
+{
+  "name": "glass-blur",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Desfoque leve do vidro no Android: desfoca só a área de cada elemento, em resolução reduzida",
+  "main": "index.ts"
+}

@@ -6,16 +6,16 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { Extrapolation, interpolate, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GlassLayer } from '../glass/GlassLayer';
+import { FrostGlass } from '../glass/FrostGlass';
 import { PressableScale } from '../glass/PressableScale';
 import { TAB_BAR_SPACE } from '../glass/GlassTabBar';
 import { Appear } from '../ui';
 import { HeroArt } from './HeroArt';
-import { brand, fonts, spacing } from '@/theme/tokens';
+import { brand, fadeIn, fadeOut, fonts, spacing, type Palette } from '@/theme/tokens';
+import { useColors, useStyles } from '@/theme/ThemeProvider';
 
 export const SHEET_RADIUS = 34;
-const SHEET_BG = '#050A07';
 /** Cor do alto do cartão (e da borda redesenhada sobre o topo interativo). */
-const SHEET_TOP = '#0E2016';
 const BAR_HEIGHT = 46;
 
 export interface SheetScreenProps {
@@ -64,6 +64,8 @@ export function SheetScreen({
   overlay,
   interactiveHero,
 }: SheetScreenProps) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const heroH = Math.round(height * heroHeight);
@@ -117,13 +119,13 @@ export function SheetScreen({
       {hero ?? <HeroArt />}
       <LinearGradient
         pointerEvents="none"
-        colors={['rgba(4,10,6,0.7)', 'rgba(4,10,6,0)']}
-        style={[styles.shade, { height: insets.top + 100 }]}
+        {...fadeOut(colors.veil, 0.7)}
+        style={[styles.shade, { height: insets.top + 130 }]}
       />
       {heroContent ? (
         <LinearGradient
           pointerEvents="none"
-          colors={['rgba(5,10,7,0)', 'rgba(5,10,7,0.55)', 'rgba(5,10,7,0.85)']}
+          {...fadeIn(colors.veil, 0.85, 0.2)}
           style={[styles.shadeBottom, { height: heroH * (interactiveHero ? 0.32 : 0.55) }]}
         />
       ) : null}
@@ -146,9 +148,9 @@ export function SheetScreen({
             <RefreshControl
               refreshing={!!refreshing}
               onRefresh={onRefresh}
-              tintColor="#fff"
+              tintColor={colors.text}
               colors={[brand.accent]}
-              progressBackgroundColor="#1E1E21"
+              progressBackgroundColor={colors.surfaceRaised}
               progressViewOffset={interactiveHero ? top + SHEET_RADIUS : insets.top + BAR_HEIGHT}
             />
           ) : undefined
@@ -163,7 +165,7 @@ export function SheetScreen({
         <View style={[styles.sheet, { minHeight: height - top, paddingBottom: bottom }]}>
           {/* Altura fixa e topo sólido: a cor no alto do cartão é sempre a mesma da borda redesenhada no topo interativo */}
           <LinearGradient
-            colors={[SHEET_TOP, SHEET_TOP, '#070F0A', SHEET_BG]}
+            colors={colors.sheet}
             locations={[0, (SHEET_RADIUS + spacing.lg) / (height - top), 0.35, 1]}
             style={[styles.sheetBg, { height: height - top }]}
           />
@@ -201,8 +203,7 @@ export function SheetScreen({
       <View pointerEvents="box-none" style={[styles.bar, { paddingTop: insets.top + spacing.sm }]}>
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, barStyle]}>
           <LinearGradient
-            colors={['rgba(5,10,7,1)', 'rgba(5,10,7,0.97)', 'rgba(5,10,7,0)']}
-            locations={[0, 0.78, 1]}
+            {...fadeOut(colors.veil, 1, 0.6)}
             style={StyleSheet.absoluteFill}
           />
         </Animated.View>
@@ -232,11 +233,13 @@ export function RoundButton({
   accent?: boolean;
   children?: ReactNode;
 }) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   return (
     <PressableScale onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={6} scaleTo={0.88}>
       <View style={styles.roundBtn}>
-        {accent ? <GlassLayer radius={23} tone="accent" /> : <GlassLayer radius={23} fill={['rgba(10,22,15,0.82)', 'rgba(6,14,9,0.9)']} />}
-        {children ?? (icon ? <AppIcon name={icon} size={20} color="#fff" /> : null)}
+        {accent ? <GlassLayer radius={23} tone="accent" /> : <FrostGlass radius={23} />}
+        {children ?? (icon ? <AppIcon name={icon} size={20} color={accent ? colors.onAccent : colors.text} /> : null)}
       </View>
     </PressableScale>
   );
@@ -261,12 +264,14 @@ export function SheetChip({
   /** Cor do ícone / ponto. */
   color?: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   return (
     <PressableScale onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: !!active }} scaleTo={0.94}>
       {/* Bloco escuro com borda fina, como no perfil; o de ação principal tingido de verde */}
       <View style={[styles.chip, accent && styles.chipAccent, active && styles.chipActive]}>
         {icon ? (
-          <AppIcon name={icon} size={15} color={color ?? '#fff'} />
+          <AppIcon name={icon} size={15} color={color ?? colors.text} />
         ) : color ? (
           <View style={[styles.chipDot, { backgroundColor: color }]} />
         ) : null}
@@ -288,6 +293,7 @@ export function HeroTitle({
   subtitle?: string;
   center?: boolean;
 }) {
+  const styles = useStyles(makeStyles);
   return (
     <View style={[styles.heroTitle, center && styles.heroTitleCenter]}>
       {eyebrow ? <Text style={[styles.eyebrow, center && styles.textCenter]}>{eyebrow}</Text> : null}
@@ -297,12 +303,12 @@ export function HeroTitle({
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: SHEET_BG },
+const makeStyles = (colors: Palette) => StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.sheet[3] },
   hero: { position: 'absolute', top: 0, left: 0, right: 0, overflow: 'hidden' },
   shade: { position: 'absolute', top: 0, left: 0, right: 0 },
   shadeBottom: { position: 'absolute', left: 0, right: 0, bottom: SHEET_RADIUS },
-  dim: { backgroundColor: SHEET_BG },
+  dim: { backgroundColor: colors.sheet[3] },
   heroContent: { justifyContent: 'flex-end', paddingHorizontal: spacing.lg, paddingBottom: spacing.lg },
   sheet: {
     borderTopLeftRadius: SHEET_RADIUS,
@@ -310,7 +316,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     gap: spacing.lg,
     overflow: 'hidden',
-    backgroundColor: SHEET_BG,
+    backgroundColor: colors.sheet[3],
   },
   sheetBg: { position: 'absolute', top: 0, left: 0, right: 0, borderTopLeftRadius: SHEET_RADIUS, borderTopRightRadius: SHEET_RADIUS },
   clip: { position: 'absolute', top: 0, left: 0, right: 0, overflow: 'hidden' },
@@ -321,7 +327,7 @@ const styles = StyleSheet.create({
     right: 0,
     top: 0,
     height: SHEET_RADIUS + 3,
-    backgroundColor: SHEET_TOP,
+    backgroundColor: colors.sheet[0],
     borderTopLeftRadius: SHEET_RADIUS,
     borderTopRightRadius: SHEET_RADIUS,
   },
@@ -334,7 +340,7 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     marginTop: spacing.sm,
     marginBottom: -spacing.xs,
-    backgroundColor: 'rgba(255,255,255,0.22)',
+    backgroundColor: colors.ink(0.22),
   },
   bar: {
     position: 'absolute',
@@ -348,7 +354,7 @@ const styles = StyleSheet.create({
   },
   side: { width: 100, flexDirection: 'row', gap: spacing.sm },
   sideRight: { justifyContent: 'flex-end' },
-  barTitle: { flex: 1, textAlign: 'center', color: '#fff', fontFamily: fonts.semibold, fontSize: 17 },
+  barTitle: { flex: 1, textAlign: 'center', color: colors.text, fontFamily: fonts.semibold, fontSize: 17 },
   roundBtn: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
   chip: {
     flexDirection: 'row',
@@ -357,18 +363,18 @@ const styles = StyleSheet.create({
     height: 40,
     paddingHorizontal: spacing.lg,
     borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: colors.ink(0.06),
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.14)',
+    borderColor: colors.ink(0.14),
   },
   chipAccent: { backgroundColor: 'rgba(35,167,99,0.22)', borderColor: 'rgba(75,227,143,0.45)' },
-  chipActive: { backgroundColor: 'rgba(255,255,255,0.16)', borderColor: 'rgba(255,255,255,0.3)' },
+  chipActive: { backgroundColor: colors.ink(0.16), borderColor: colors.ink(0.3) },
   chipDot: { width: 8, height: 8, borderRadius: 4 },
-  chipText: { color: '#fff', fontFamily: fonts.semibold, fontSize: 13 },
+  chipText: { color: colors.text, fontFamily: fonts.semibold, fontSize: 13 },
   heroTitle: { gap: 2 },
   heroTitleCenter: { alignItems: 'center' },
   textCenter: { textAlign: 'center' },
-  eyebrow: { color: brand.sage, fontFamily: fonts.medium, fontSize: 13, lineHeight: 18 },
-  heroTitleText: { color: '#fff', fontFamily: fonts.semibold, fontSize: 32, lineHeight: 40, letterSpacing: -0.4 },
-  heroSubtitle: { color: 'rgba(255,255,255,0.72)', fontFamily: fonts.regular, fontSize: 13, lineHeight: 19 },
+  eyebrow: { color: colors.vivid(brand.sage), fontFamily: fonts.medium, fontSize: 13, lineHeight: 18 },
+  heroTitleText: { color: colors.text, fontFamily: fonts.semibold, fontSize: 32, lineHeight: 40, letterSpacing: -0.4 },
+  heroSubtitle: { color: colors.ink(0.72), fontFamily: fonts.regular, fontSize: 13, lineHeight: 19 },
 });

@@ -4,6 +4,7 @@ import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { GlassLayer, type GlassTone } from './GlassLayer';
 import type { BlurTargetRef } from './BlurTargets';
 import { radius as r } from '@/theme/tokens';
+import { useColors } from '@/theme/ThemeProvider';
 
 /** iOS 26+: usa o material Liquid Glass nativo da Apple. Demais plataformas: Liquid Glass simulado (`GlassLayer`). */
 export const NATIVE_LIQUID_GLASS = Platform.OS === 'ios' && isLiquidGlassAvailable();
@@ -41,6 +42,7 @@ export function GlassSurface({
   blurTarget,
   blurKey,
 }: GlassSurfaceProps) {
+  const colors = useColors();
   const shape = { borderRadius: radius, borderCurve: 'continuous' as const };
   // Sombra só no iOS: no Android a `elevation` atrás de algo translúcido aparece como mancha cinza
   const shadow =
@@ -53,8 +55,8 @@ export function GlassSurface({
       <GlassView
         glassEffectStyle={variant}
         isInteractive={interactive}
-        tintColor={tintColor ?? (strong ? 'rgba(20,20,22,0.7)' : undefined)}
-        colorScheme="dark"
+        tintColor={tintColor ?? (strong ? colors.glassTint : undefined)}
+        colorScheme={colors.scheme}
         style={[shape, style]}
       >
         {children}

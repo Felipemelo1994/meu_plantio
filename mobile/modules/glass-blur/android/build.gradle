@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'app.meuplantio'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.glassblur"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+dependencies {
+  // O alvo do desfoque é o do expo-blur (BlurTarget do Dimezis): só lemos o RenderNode que ele já grava
+  compileOnly 'com.github.Dimezis:BlurView:version-3.1.0'
+}

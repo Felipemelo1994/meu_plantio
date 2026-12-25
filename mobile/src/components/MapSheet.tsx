@@ -16,19 +16,24 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NoBackgroundBlur } from '@/components/glass/BlurTargets';
+import { FrostGlass } from '@/components/glass/FrostGlass';
 import { TAB_BAR_SPACE } from '@/components/glass/GlassTabBar';
 import { RoundButton, SHEET_RADIUS } from '@/components/sheet';
 import { useBottomInset } from '@/lib/insets';
-import { fonts, spacing } from '@/theme/tokens';
+import { fadeOut, fonts, spacing, type Palette } from '@/theme/tokens';
+import { useStyles, useColors } from '@/theme/ThemeProvider';
 
-const SHEET_TOP = '#0E2016';
-const SHEET_BG = '#050A07';
 /** Duração da subida do painel: o conteúdo só é montado depois dela. */
 const ENTER_MS = 400;
 /** Entrada e saída do painel: desliza de baixo e desacelera, sem quicar. */
 const ENTER = SlideInDown.duration(ENTER_MS).easing(Easing.out(Easing.cubic));
 const EXIT = SlideOutDown.duration(260).easing(Easing.in(Easing.cubic));
 const SPRING = { damping: 26, stiffness: 240, overshootClamping: true };
+/** O véu atrás do painel aparece e some no mesmo ritmo da subida e da descida dele. */
+const DIM_ENTER = FadeIn.duration(ENTER_MS).easing(Easing.out(Easing.cubic));
+const DIM_EXIT = FadeOut.duration(260).easing(Easing.in(Easing.cubic));
+/** Opacidade do véu com o painel todo aberto. */
+const DIM_MAX = 0.6;
 
 /**
  * Painel da tela principal que sobe de baixo por cima do mapa, no lugar de abrir outra tela (detalhes da planta,
@@ -60,6 +65,8 @@ export function MapSheet({
   /** Abre já lá em cima, cobrindo a tela toda (ex.: formulário de nova planta). */
   initialExpanded?: boolean;
 }) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const keyboard = Math.max(insets.bottom - useBottomInset(), 0);
 
@@ -118,11 +125,18 @@ export function MapSheet({
     },
   });
   const dragStyle = useAnimatedStyle(() => ({ transform: [{ translateY: drag.value }] }));
-  // Com o painel lá em cima, a barra do topo ganha fundo sólido (o mapa não aparece entre ela e o painel)
-  const barBgStyle = useAnimatedStyle(() => ({ opacity: interpolate(drag.value, [rest * 0.35, 0], [0, 1], 'clamp') }));
+  // Véu sobre tudo o que fica atrás do painel: acompanha o painel pelo caminho todo, de transparente (na altura do
+  // meio, com o mapa à mostra) a meio escuro (lá em cima), sem saltos. Não fecha por completo: o painel é de vidro,
+  // e o mapa continua aparecendo de leve em volta dele, como através dele
+  const dimStyle = useAnimatedStyle(() => ({ opacity: interpolate(drag.value, [rest, 0], [0, DIM_MAX], 'clamp') }));
 
   return (
     <>
+      {/* Véu (entra e sai junto com o painel) */}
+      <Animated.View entering={DIM_ENTER} exiting={DIM_EXIT} pointerEvents="none" style={StyleSheet.absoluteFill}>
+        <Animated.View style={[StyleSheet.absoluteFill, styles.dim, dimStyle]} />
+      </Animated.View>
+
       {/* Barra do topo do painel */}
       <Animated.View
         entering={FadeIn.duration(250)}
@@ -130,10 +144,7 @@ export function MapSheet({
         pointerEvents="box-none"
         style={[styles.bar, { paddingTop: insets.top + spacing.sm }]}
       >
-        <LinearGradient pointerEvents="none" colors={['rgba(5,10,7,0.85)', 'rgba(5,10,7,0)']} style={StyleSheet.absoluteFill} />
-        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, barBgStyle]}>
-          <LinearGradient colors={['#050A07', '#0B1A11']} style={StyleSheet.absoluteFill} />
-        </Animated.View>
+        <LinearGradient pointerEvents="none" {...fadeOut(colors.veil, 0.85)} style={StyleSheet.absoluteFill} />
         <RoundButton icon="chevron-back" label="Voltar" onPress={onClose} />
         <Text style={styles.title} numberOfLines={1}>
           {title}
@@ -142,14 +153,14 @@ export function MapSheet({
         <View style={styles.barRight}>{right ?? <View style={styles.barSpacer} />}</View>
       </Animated.View>
 
-      {/* Painel */}
-      <Animated.View entering={ENTER} exiting={EXIT} style={[styles.sheet, { top: fullTop }]}>
+      {/* Painel. O contêiner vai do topo até a base, mas só o painel (deslocado) recebe toques: com ele arrastado
+          para baixo, o mapa que aparece acima continua navegável e as plantas nele podem ser tocadas */}
+      <Animated.View entering={ENTER} exiting={EXIT} pointerEvents="box-none" style={[styles.sheet, { top: fullTop }]}>
         <Animated.View style={[styles.flex, dragStyle]}>
-          <LinearGradient
-            colors={[SHEET_TOP, SHEET_TOP, '#070F0A', SHEET_BG]}
-            locations={[0, 0.08, 0.3, 1]}
-            style={[StyleSheet.absoluteFill, styles.sheetBg]}
-          />
+          {/* Vidro fosco: o mapa aparece desfocado através da folha (os cantos de baixo ficam fora da tela) */}
+          <View pointerEvents="none" style={styles.sheetGlass}>
+            <FrostGlass radius={SHEET_RADIUS} />
+          </View>
           <GestureDetector gesture={pan}>
             <Pressable
               onPress={() => moveTo(!expanded)}
@@ -183,8 +194,9 @@ export function MapSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   flex: { flex: 1 },
+  dim: { backgroundColor: colors.sheet[3] },
   bar: {
     position: 'absolute',
     top: 0,
@@ -196,7 +208,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.lg,
   },
-  title: { flex: 1, textAlign: 'center', color: '#fff', fontFamily: fonts.semibold, fontSize: 17 },
+  title: { flex: 1, textAlign: 'center', color: colors.text, fontFamily: fonts.semibold, fontSize: 17 },
   barRight: { flexDirection: 'row', gap: spacing.sm },
   barSpacer: { width: 46 },
   sheet: {
@@ -208,8 +220,8 @@ const styles = StyleSheet.create({
     borderTopRightRadius: SHEET_RADIUS,
     overflow: 'hidden',
   },
-  sheetBg: { borderTopLeftRadius: SHEET_RADIUS, borderTopRightRadius: SHEET_RADIUS },
+  sheetGlass: { position: 'absolute', top: 0, left: 0, right: 0, bottom: -SHEET_RADIUS },
   handle: { alignItems: 'center', paddingTop: spacing.sm, paddingBottom: spacing.md },
-  grabber: { width: 44, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.28)' },
+  grabber: { width: 44, height: 5, borderRadius: 3, backgroundColor: colors.ink(0.28) },
   content: { paddingHorizontal: spacing.lg, gap: spacing.lg },
 });

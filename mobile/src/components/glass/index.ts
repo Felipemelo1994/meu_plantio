@@ -1,7 +1,8 @@
 export { GlassSurface, NATIVE_LIQUID_GLASS } from './GlassSurface';
 export { GlassLayer, type GlassTone } from './GlassLayer';
+export { FrostGlass, FROST_BLUR } from './FrostGlass';
 export { GlassButton } from './GlassButton';
-export { GlassModal } from './GlassModal';
+export { GlassModal, GlassModalScroll } from './GlassModal';
 export { GlassInput, GlassField } from './GlassInput';
 export { GlassSelect, DateField, type Option } from './pickers';
 export { GlassHeader, IconButton } from './GlassHeader';

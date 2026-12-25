@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { PressableScale } from './PressableScale';
-import { brand, fonts } from '@/theme/tokens';
+import { brand, fonts, type Palette } from '@/theme/tokens';
+import { useColors, useStyles } from '@/theme/ThemeProvider';
+import { LogoSpinner } from '@/components/LogoRefresh';
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost';
 
@@ -17,12 +19,12 @@ export interface GlassButtonProps {
   style?: StyleProp<ViewStyle>;
 }
 
-const text: Record<Variant, string> = {
-  primary: '#FFFFFF',
-  secondary: '#FFFFFF',
+const textColor = (colors: Palette): Record<Variant, string> => ({
+  primary: colors.onAccent,
+  secondary: colors.text,
   danger: brand.danger,
-  ghost: 'rgba(255,255,255,0.65)',
-};
+  ghost: colors.ink(0.65),
+});
 
 /**
  * Botão no estilo dos blocos do perfil: retângulo de cantos arredondados com borda fina.
@@ -30,9 +32,10 @@ const text: Record<Variant, string> = {
  * tingido de vermelho com o texto vermelho; `ghost`: só o texto. Afunda com mola ao toque.
  */
 export function GlassButton({ title, onPress, variant = 'primary', icon, loading, disabled, size = 'md', style }: GlassButtonProps) {
+  const styles = useStyles(makeStyles);
   const height = size === 'sm' ? 42 : 52;
   const radius = size === 'sm' ? 14 : 18;
-  const color = text[variant];
+  const color = textColor(useColors())[variant];
 
   return (
     <PressableScale
@@ -52,7 +55,7 @@ export function GlassButton({ title, onPress, variant = 'primary', icon, loading
           />
         ) : null}
         {loading ? (
-          <ActivityIndicator color={color} />
+          <LogoSpinner size={22} color={color} />
         ) : (
           <View style={styles.row}>
             {icon}
@@ -71,10 +74,10 @@ export function GlassButton({ title, onPress, variant = 'primary', icon, loading
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   base: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18, overflow: 'hidden' },
-  primary: { borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.22)' },
-  secondary: { backgroundColor: 'rgba(255,255,255,0.06)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.14)' },
+  primary: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.ink(0.22) },
+  secondary: { backgroundColor: colors.ink(0.06), borderWidth: StyleSheet.hairlineWidth, borderColor: colors.ink(0.14) },
   danger: { backgroundColor: 'rgba(240,93,93,0.12)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(240,93,93,0.4)' },
   disabled: { opacity: 0.5 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: '100%' },

@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { AppIcon, type AppIconName } from '@/components/AppIcon';
 import { router } from 'expo-router';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { GlassLayer } from './GlassLayer';
+import { FrostGlass } from './FrostGlass';
 import { PressableScale } from './PressableScale';
 import { useTheme } from '@/theme/ThemeProvider';
 import { spacing, type as t } from '@/theme/tokens';
@@ -17,7 +17,7 @@ export function IconButton({
   color,
   size = 40,
 }: {
-  icon: keyof typeof Ionicons.glyphMap;
+  icon: AppIconName;
   onPress: () => void;
   label: string;
   color?: string;
@@ -27,8 +27,8 @@ export function IconButton({
   return (
     <PressableScale onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={8} scaleTo={0.88}>
       <View style={[styles.iconBtn, { width: size, height: size, borderRadius: size / 2 }]}>
-        <GlassLayer radius={size / 2} blur={30} />
-        <Ionicons name={icon} size={size * 0.5} color={color ?? colors.text} />
+        <FrostGlass radius={size / 2} />
+        <AppIcon name={icon} size={size * 0.5} color={color ?? colors.text} />
       </View>
     </PressableScale>
   );

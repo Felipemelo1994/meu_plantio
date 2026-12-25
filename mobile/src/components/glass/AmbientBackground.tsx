@@ -14,7 +14,8 @@ const SharedBackground = createContext(false);
  * Posições e raios em frações da tela (x e r pela largura, y pela altura). Verdes escuros com cantos
  * acinzentados, como numa malha de cores difusa.
  */
-const blobs: { id: string; x: number; y: number; r: number; color: string; opacity: number }[] = [
+type Blob = { id: string; x: number; y: number; r: number; color: string; opacity: number };
+const darkBlobs: Blob[] = [
   { id: 'top', x: 0.55, y: 0.16, r: 1.05, color: '#1C7F4B', opacity: 0.9 }, // brilho principal, alto e ao centro
   { id: 'right', x: 1.05, y: 0.46, r: 0.9, color: '#0F5E37', opacity: 0.75 },
   { id: 'left', x: -0.1, y: 0.62, r: 0.85, color: '#0B4A33', opacity: 0.65 }, // verde mais azulado
@@ -24,6 +25,18 @@ const blobs: { id: string; x: number; y: number; r: number; color: string; opaci
   { id: 'bottomLeft', x: 0.08, y: 1.02, r: 0.95, color: '#146B40', opacity: 0.75 },
   { id: 'bottomRight', x: 0.98, y: 0.9, r: 0.8, color: '#0E5233', opacity: 0.65 },
   { id: 'low', x: 0.5, y: 0.82, r: 0.7, color: '#0B3F27', opacity: 0.5 },
+];
+
+/** No tema claro: as mesmas manchas em verdes-menta suaves sobre o fundo gelo. */
+const lightBlobs: Blob[] = [
+  { id: 'top', x: 0.55, y: 0.16, r: 1.05, color: '#7FD9A4', opacity: 0.55 },
+  { id: 'right', x: 1.05, y: 0.46, r: 0.9, color: '#A9E5C2', opacity: 0.5 },
+  { id: 'left', x: -0.1, y: 0.62, r: 0.85, color: '#A3DCCB', opacity: 0.45 },
+  { id: 'cornerTL', x: -0.05, y: -0.02, r: 0.75, color: '#DCE6DF', opacity: 0.6 },
+  { id: 'cornerTR', x: 1.05, y: 0.02, r: 0.6, color: '#E3EAE5', opacity: 0.55 },
+  { id: 'bottomLeft', x: 0.08, y: 1.02, r: 0.95, color: '#BDE8CD', opacity: 0.55 },
+  { id: 'bottomRight', x: 0.98, y: 0.9, r: 0.8, color: '#C9EBD6', opacity: 0.5 },
+  { id: 'low', x: 0.5, y: 0.82, r: 0.7, color: '#D5F0DF', opacity: 0.45 },
 ];
 
 /**
@@ -43,21 +56,23 @@ export function AmbientBackground({ children, glow = 'soft', shared }: { childre
   const w = size?.w ?? win.width;
   const h = size?.h ?? win.height;
   const inShared = useContext(SharedBackground);
+  const dark = colors.scheme === 'dark';
+  const blobs = dark ? darkBlobs : lightBlobs;
 
   if (inShared) return <View style={styles.root}>{children}</View>;
 
   const content = shared ? <SharedBackground.Provider value>{children}</SharedBackground.Provider> : children;
 
-  return (
+  // Pintado uma vez numa camada da GPU e reaproveitado: são 9 degradês da tela inteira, e redesenhá-los a cada quadro
+  // (rolagem, mapa, animações) era o que mais pesava na GPU. A cor de fundo vai junto, na mesma camada
+  const backdrop = (
     <View
-      style={[styles.root, { backgroundColor: colors.background }]}
-      onLayout={(e) => {
-        const { width, height } = e.nativeEvent.layout;
-        if (!size || size.w !== width || size.h !== height) setSize({ w: width, h: height });
-      }}
+      pointerEvents="none"
+      style={[StyleSheet.absoluteFill, { backgroundColor: colors.background }]}
+      renderToHardwareTextureAndroid
+      shouldRasterizeIOS
     >
-      {/* O fundo fica num alvo de desfoque: os botões de vidro desfocam o gradiente atrás deles (no Android) */}
-      <BackgroundBlurTarget background={glow !== 'none' ? (
+      {glow !== 'none' ? (
         <Svg pointerEvents="none" width={w} height={h} style={StyleSheet.absoluteFill}>
           <Defs>
             {blobs.map((b) => (
@@ -69,9 +84,9 @@ export function AmbientBackground({ children, glow = 'soft', shared }: { childre
             ))}
             {/* Escurece de leve a parte de baixo, sem apagar o verde, para o texto das listas continuar legível */}
             <SvgLinear id="fade" x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0.45" stopColor="#000" stopOpacity={0} />
-              <Stop offset="0.8" stopColor="#000" stopOpacity={0.2} />
-              <Stop offset="1" stopColor="#000" stopOpacity={0.35} />
+              <Stop offset="0.45" stopColor={colors.background} stopOpacity={0} />
+              <Stop offset="0.8" stopColor={colors.background} stopOpacity={dark ? 0.2 : 0.3} />
+              <Stop offset="1" stopColor={colors.background} stopOpacity={dark ? 0.35 : 0.5} />
             </SvgLinear>
           </Defs>
           {blobs.map((b) => (
@@ -79,9 +94,20 @@ export function AmbientBackground({ children, glow = 'soft', shared }: { childre
           ))}
           <Rect x={0} y={0} width={w} height={h} fill="url(#fade)" />
         </Svg>
-      ) : null}>
-        {content}
-      </BackgroundBlurTarget>
+      ) : null}
+    </View>
+  );
+
+  return (
+    <View
+      style={styles.root}
+      onLayout={(e) => {
+        const { width, height } = e.nativeEvent.layout;
+        if (!size || size.w !== width || size.h !== height) setSize({ w: width, h: height });
+      }}
+    >
+      {/* O fundo fica num alvo de desfoque: os botões de vidro desfocam o gradiente atrás deles (no Android) */}
+      <BackgroundBlurTarget background={backdrop}>{content}</BackgroundBlurTarget>
     </View>
   );
 }

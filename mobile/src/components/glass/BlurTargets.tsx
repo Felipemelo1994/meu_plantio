@@ -101,15 +101,24 @@ export function useRootBlurTarget() {
 
 /* ---------- Alvo do fundo: só o gradiente, para o vidro dos botões desfocar o que está atrás deles ---------- */
 
-type BlurTargetValue = { target: BlurTargetRef; key: string };
+export type BlurTargetValue = { target: BlurTargetRef; key: string };
 
 const BackgroundBlurContext = createContext<BlurTargetValue | null>(null);
 
 /**
  * Desenha o fundo (`background`) dentro de um alvo de desfoque e expõe esse alvo para os botões de vidro.
  * O conteúdo (`children`) fica fora do alvo: um `BlurView` não pode desfocar o alvo em que está.
+ * Com `interactive`, o fundo recebe toques (ex.: um mapa em tela cheia, com os botões de vidro por cima).
  */
-export function BackgroundBlurTarget({ background, children }: { background: ReactNode; children: ReactNode }) {
+export function BackgroundBlurTarget({
+  background,
+  interactive = false,
+  children,
+}: {
+  background: ReactNode;
+  interactive?: boolean;
+  children: ReactNode;
+}) {
   const targetRef = useRef<ComponentRef<typeof View> | null>(null);
   const [version, setVersion] = useState(0);
   const setRef = useCallback((node: ComponentRef<typeof View> | null) => {
@@ -121,7 +130,7 @@ export function BackgroundBlurTarget({ background, children }: { background: Rea
   const value = useMemo(() => ({ target: targetRef, key: `bg:${version}` }), [version]);
   return (
     <BackgroundBlurContext.Provider value={value}>
-      <BlurTargetView ref={setRef} pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <BlurTargetView ref={setRef} pointerEvents={interactive ? 'auto' : 'none'} style={StyleSheet.absoluteFill}>
         {background}
       </BlurTargetView>
       {children}
