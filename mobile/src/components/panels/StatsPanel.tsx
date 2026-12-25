@@ -1,17 +1,19 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, FadeIn, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
-import { Ionicons } from '@expo/vector-icons';
 import { AppIcon, FERTILIZER_ICON, type AppIconName } from '@/components/AppIcon';
 import { PressableScale } from '@/components/glass';
 import { LeafStamp } from '@/components/LeafStamp';
+import { NucleoIcon } from '@/components/NucleoIcon';
 import { MapSheet } from '@/components/MapSheet';
 import { ArcGauge, TickDial, WaveGauge } from '@/components/profile/Gauges';
 import { CoverHeader, GaugeItem, InfoTile, MiniCard, Segmented, SectionTitle } from '@/components/profile/ProfileView';
 import { Avatar, Loading } from '@/components/ui';
-import { api, type NucleoStats } from '@/lib/api';
+import { api, type NucleoStats, type ScopeSel } from '@/lib/api';
+import { scopeKey } from '@/lib/scope';
 import { useFocusQuery } from '@/lib/useAsync';
-import { brand, fonts, spacing } from '@/theme/tokens';
+import { brand, fonts, spacing, type Palette } from '@/theme/tokens';
+import { useColors, useStyles } from '@/theme/ThemeProvider';
 
 const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 const PLANTED = brand.greenLight;
@@ -29,6 +31,7 @@ function ageLabel(days: number) {
 
 /**
  * Estatísticas do plantio do núcleo, no estilo do perfil (abre ao tocar no cartão de adubamento sobre o mapa).
+ * Com um Coordenador olhando uma região ou todas (`scope`), somam os núcleos dela.
  * Aba Adubamento: medidores, status, as plantas que precisam de adubo, as que vencem logo e quem mais adubou.
  * Aba Plantio: os últimos 6 meses, espécies, idade média, cobertura de foto e local, quem mais plantou.
  */
@@ -37,34 +40,42 @@ export function StatsPanel({
   fullTop,
   onClose,
   onOpenPlant,
+  scope = null,
 }: {
   top: number;
   fullTop: number;
   onClose: () => void;
   onOpenPlant: (id: string) => void;
+  /** O que a tela principal está mostrando (`null` = o núcleo do usuário). */
+  scope?: ScopeSel | null;
 }) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   const [tab, setTab] = useState<Tab>('fert');
-  const { data: s, loading } = useFocusQuery(() => api.nucleoStats());
+  const { data: s, loading } = useFocusQuery(() => api.nucleoStats(scope), scopeKey(scope));
+  const single = s?.scope === 'nucleo';
 
   return (
     <MapSheet title="Estatísticas" top={top} fullTop={fullTop} onClose={onClose} initialExpanded>
       <CoverHeader
         image={
           <View style={styles.seal}>
-            <LeafStamp size={54} color={brand.accentBright} />
+            <NucleoIcon size={50} color={colors.accentInk} />
           </View>
         }
-        title={s ? `Núcleo ${s.nucleo.name}` : 'Estatísticas'}
+        title={s ? (single ? `Núcleo ${s.nucleo.name}` : s.nucleo.name) : 'Estatísticas'}
         meta={
           s
             ? [
-                { icon: 'leaf', color: brand.accentBright, text: plural(s.active, 'planta ativa', 'plantas ativas') },
+                { icon: 'leaf', color: colors.accentInk, text: plural(s.active, 'planta ativa', 'plantas ativas') },
                 { icon: 'people', color: brand.sage, text: plural(s.members, 'pessoa', 'pessoas') },
-                { icon: 'calendar', color: brand.warning, text: `Adubo a cada ${s.nucleo.periodMonths} meses` },
+                single
+                  ? { icon: 'calendar', color: brand.warning, text: `Adubo a cada ${s.nucleo.periodMonths} meses` }
+                  : { icon: 'nucleo', color: brand.warning, text: plural(s.nucleoCount, 'núcleo', 'núcleos') },
               ]
             : []
         }
-        about="Como está o plantio do núcleo: o adubamento em dia, o que precisa de atenção e quem está cuidando"
+        about={`Como está o plantio ${single || !s ? 'do núcleo' : 'dos núcleos'}: o adubamento em dia, o que precisa de atenção e quem está cuidando`}
       />
 
       <Segmented
@@ -94,6 +105,7 @@ export function StatsPanel({
 }
 
 function Fertilization({ s, onOpenPlant }: { s: NucleoStats; onOpenPlant: (id: string) => void }) {
+  const styles = useStyles(makeStyles);
   const everFertilized = s.active - s.neverFertilized;
   const status = [
     { label: 'Adubadas', icon: 'checkmark-circle' as const, color: brand.greenLight, ...s.fertilized },
@@ -199,6 +211,8 @@ function Fertilization({ s, onOpenPlant }: { s: NucleoStats; onOpenPlant: (id: s
 }
 
 function Planting({ s }: { s: NucleoStats }) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   const repeated = s.topSpecies.filter((sp) => sp.count > 1);
   return (
     <>
@@ -252,7 +266,7 @@ function Planting({ s }: { s: NucleoStats }) {
               count: sp.count,
               image: (
                 <View style={[styles.thumb, styles.thumbLeaf]}>
-                  <LeafStamp size={18} color={brand.accentBright} />
+                  <LeafStamp size={18} color={colors.accentInk} />
                 </View>
               ),
             }))}
@@ -278,6 +292,8 @@ function PlantRow({
   color: string;
   onPress: () => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   return (
     <PressableScale onPress={onPress} scaleTo={0.98} accessibilityRole="button" accessibilityLabel={`${species}, ${detail}`}>
       <View style={styles.row}>
@@ -285,18 +301,18 @@ function PlantRow({
           <Image source={{ uri: photoUrl }} style={styles.thumb} />
         ) : (
           <View style={[styles.thumb, styles.thumbLeaf]}>
-            <LeafStamp size={18} color={brand.accentBright} />
+            <LeafStamp size={18} color={colors.accentInk} />
           </View>
         )}
         <View style={styles.flex}>
           <Text style={styles.rowTitle} numberOfLines={1}>
             {species}
           </Text>
-          <Text style={[styles.rowDetail, { color }]} numberOfLines={1}>
+          <Text style={[styles.rowDetail, { color: colors.vivid(color) }]} numberOfLines={1}>
             {detail}
           </Text>
         </View>
-        <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.45)" />
+        <AppIcon name="chevron-forward" size={18} color={colors.ink(0.45)} />
       </View>
     </PressableScale>
   );
@@ -306,6 +322,7 @@ type RankItem = { key: string; name: string; value: string; count: number; image
 
 /** Ranking em blocos: posição, imagem, nome, total e uma barrinha proporcional ao primeiro. */
 function Ranking({ items, color }: { items: RankItem[]; color: string }) {
+  const styles = useStyles(makeStyles);
   const max = Math.max(1, ...items.map((i) => i.count));
   return (
     <View style={styles.list}>
@@ -331,6 +348,7 @@ function Ranking({ items, color }: { items: RankItem[]; color: string }) {
 }
 
 function Coverage({ icon, color, label, value, total }: { icon: AppIconName; color: string; label: string; value: number; total: number }) {
+  const styles = useStyles(makeStyles);
   const pct = total ? Math.round((value / total) * 100) : 0;
   return (
     <View style={styles.row}>
@@ -360,6 +378,7 @@ const CHART_H = 120;
  * os números dele embaixo; começa no mês atual.
  */
 function MonthChart({ months }: { months: NucleoStats['months'] }) {
+  const styles = useStyles(makeStyles);
   const [sel, setSel] = useState(months.length - 1);
   const max = Math.max(1, ...months.map((m) => Math.max(m.planted, m.fertilized)));
   const cur = months[sel];
@@ -409,22 +428,25 @@ function MonthChart({ months }: { months: NucleoStats['months'] }) {
 
 /** Coluna que cresce da base até o valor; vazia, fica só um traço. */
 function Bar({ value, max, color, delay }: { value: number; max: number; color: string; delay: number }) {
+  const colors = useColors();
+  const styles = useStyles(makeStyles);
   const h = useSharedValue(0);
   useEffect(() => {
     h.set(withDelay(delay, withTiming((value / max) * CHART_H, { duration: 700, easing: Easing.out(Easing.cubic) })));
   }, [value, max, delay, h]);
   const style = useAnimatedStyle(() => ({ height: Math.max(h.value, 3) }));
-  return <Animated.View style={[styles.col, { backgroundColor: value ? color : 'rgba(255,255,255,0.12)' }, style]} />;
+  return <Animated.View style={[styles.col, { backgroundColor: value ? color : colors.ink(0.12) }, style]} />;
 }
 
-const TILE = {
-  borderRadius: 18,
-  backgroundColor: 'rgba(255,255,255,0.06)',
-  borderWidth: StyleSheet.hairlineWidth,
-  borderColor: 'rgba(255,255,255,0.12)',
-} as const;
+const tile = (colors: Palette) =>
+  ({
+    borderRadius: 18,
+    backgroundColor: colors.pane,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.paneRim,
+  }) as const;
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   flex: { flex: 1 },
   seal: {
     width: 112,
@@ -436,37 +458,37 @@ const styles = StyleSheet.create({
   },
   section: { gap: spacing.lg },
   gauges: { flexDirection: 'row', justifyContent: 'space-between' },
-  note: { color: 'rgba(255,255,255,0.5)', fontFamily: fonts.regular, fontSize: 12, textAlign: 'center', marginTop: -spacing.sm },
-  divider: { height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(255,255,255,0.14)' },
-  bar: { flexDirection: 'row', height: 10, gap: 2, borderRadius: 5, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.08)' },
+  note: { color: colors.ink(0.5), fontFamily: fonts.regular, fontSize: 12, textAlign: 'center', marginTop: -spacing.sm },
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.ink(0.14) },
+  bar: { flexDirection: 'row', height: 10, gap: 2, borderRadius: 5, overflow: 'hidden', backgroundColor: colors.ink(0.08) },
   cards: { flexDirection: 'row', gap: spacing.sm },
-  statusTile: { ...TILE, flex: 1, padding: spacing.md, gap: 2 },
+  statusTile: { ...tile(colors), flex: 1, padding: spacing.md, gap: 2 },
   statusLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  miniLabel: { flexShrink: 1, color: 'rgba(255,255,255,0.55)', fontFamily: fonts.medium, fontSize: 11 },
-  bigValue: { color: '#fff', fontFamily: fonts.semibold, fontSize: 24, lineHeight: 30 },
-  small: { color: 'rgba(255,255,255,0.55)', fontFamily: fonts.regular, fontSize: 11 },
+  miniLabel: { flexShrink: 1, color: colors.ink(0.55), fontFamily: fonts.medium, fontSize: 11 },
+  bigValue: { color: colors.text, fontFamily: fonts.semibold, fontSize: 24, lineHeight: 30 },
+  small: { color: colors.ink(0.55), fontFamily: fonts.regular, fontSize: 11 },
   list: { gap: spacing.sm },
-  row: { ...TILE, flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.sm, paddingRight: spacing.md },
+  row: { ...tile(colors), flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.sm, paddingRight: spacing.md },
   thumb: { width: 42, height: 42, borderRadius: 21 },
   thumbLeaf: { backgroundColor: 'rgba(35,167,99,0.16)', alignItems: 'center', justifyContent: 'center' },
   icon: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
-  rowTitle: { color: '#fff', fontFamily: fonts.semibold, fontSize: 14, lineHeight: 20 },
+  rowTitle: { color: colors.text, fontFamily: fonts.semibold, fontSize: 14, lineHeight: 20 },
   rowDetail: { fontFamily: fonts.medium, fontSize: 12 },
-  more: { color: 'rgba(255,255,255,0.5)', fontFamily: fonts.regular, fontSize: 12, textAlign: 'center' },
-  rank: { width: 16, textAlign: 'center', color: 'rgba(255,255,255,0.5)', fontFamily: fonts.semibold, fontSize: 13 },
+  more: { color: colors.ink(0.5), fontFamily: fonts.regular, fontSize: 12, textAlign: 'center' },
+  rank: { width: 16, textAlign: 'center', color: colors.ink(0.5), fontFamily: fonts.semibold, fontSize: 13 },
   rankHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  track: { height: 5, borderRadius: 3, marginTop: 5, backgroundColor: 'rgba(255,255,255,0.08)', overflow: 'hidden' },
+  track: { height: 5, borderRadius: 3, marginTop: 5, backgroundColor: colors.ink(0.08), overflow: 'hidden' },
   fill: { height: '100%', borderRadius: 3 },
-  chart: { ...TILE, borderRadius: 20, padding: spacing.md, gap: spacing.sm },
+  chart: { ...tile(colors), borderRadius: 20, padding: spacing.md, gap: spacing.sm },
   legend: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-end' },
   legendDot: { width: 8, height: 8, borderRadius: 4, marginLeft: 6 },
   columns: { flexDirection: 'row', gap: 4 },
   month: { flex: 1, alignItems: 'center', gap: 6, paddingTop: 6, paddingBottom: 4, borderRadius: 12 },
-  monthActive: { backgroundColor: 'rgba(255,255,255,0.07)' },
+  monthActive: { backgroundColor: colors.ink(0.07) },
   pair: { height: CHART_H, flexDirection: 'row', alignItems: 'flex-end', gap: 2 },
   col: { width: 12, borderTopLeftRadius: 4, borderTopRightRadius: 4 },
-  monthLabel: { color: 'rgba(255,255,255,0.5)', fontFamily: fonts.medium, fontSize: 11 },
-  monthLabelActive: { color: '#fff' },
-  chartCaption: { color: 'rgba(255,255,255,0.7)', fontFamily: fonts.regular, fontSize: 12, textAlign: 'center' },
-  chartCaptionStrong: { color: '#fff', fontFamily: fonts.semibold },
+  monthLabel: { color: colors.ink(0.5), fontFamily: fonts.medium, fontSize: 11 },
+  monthLabelActive: { color: colors.text },
+  chartCaption: { color: colors.ink(0.7), fontFamily: fonts.regular, fontSize: 12, textAlign: 'center' },
+  chartCaptionStrong: { color: colors.text, fontFamily: fonts.semibold },
 });
