@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, type ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import Animated, {
   Easing,
@@ -17,6 +17,12 @@ import { ART, BRUSH_LENGTH, HEAD, LEAVES } from './logoArt';
 import { LogoBrush, LogoLeaf } from './LogoParts';
 
 const logoFull = require('../../../assets/images/logo.png');
+/**
+ * A paisagem do fundo, redesenhada da gravura em traço de dois verdes (a mesma do site,
+ * web/src/assets/splash/splash-bg.webp). Já vem recortada para o app, que só roda em pé: centrada a 47% da
+ * largura, com as árvores em volta do logo e a casa de palafita aparecendo à direita dele.
+ */
+const backdropImage = require('../../../assets/images/splash-bg.png');
 
 /** Lado do logo na tela (dp) e a escala da arte original para a tela. */
 const LOGO = 150;
@@ -28,8 +34,13 @@ const STAGE = LOGO + PAD * 2;
 const HX = PAD + HEAD.x * U;
 const HY = PAD + HEAD.y * U;
 
-/** Fundo da abertura: o mesmo preto da splash nativa, para a troca entre as duas não aparecer. */
+/**
+ * Fundo da abertura: o mesmo preto da splash nativa, para a troca entre as duas não aparecer. A paisagem surge
+ * sobre ele assim que carrega.
+ */
 const BLACK = '#000000';
+/** Quanto tempo a paisagem do fundo leva para surgir do preto. */
+const BACKDROP_FADE_MS = 600;
 
 /*
  * Linha do tempo (ms), contada depois que a tela já está coberta (a mesma do site). Um instante de tela vazia,
@@ -39,6 +50,7 @@ const BLACK = '#000000';
  * pouco menor.
  */
 const T = {
+  shadow: [0, 450], // a sombra em volta do logo escurece o fundo antes do pincel ganhar corpo
   draw: [80, 1700], // o pincel desenha o logo, do miolo para fora
   fill: [1700, 160], // garante os últimos pixels que o pincel não alcança (imperceptível)
   leaf: 420, // duração do broto de cada folha (começa quando o pincel passa por ela)
@@ -135,6 +147,14 @@ export function SplashStage({ reveal, children }: { reveal: SharedValue<number>;
 const LEAF_START = LEAVES.map((leaf) => drawTimeAt(leaf.at));
 
 /**
+ * Sombra em volta do logo: escurece a paisagem logo atrás dele (verde sobre verde, sem ela o logo se perde).
+ * Ocupa o palco inteiro, o dobro do logo, forte até a borda do logo e sumindo suave até a borda do palco.
+ */
+const SHADOW_GRADIENT =
+  'radial-gradient(circle closest-side at 50% 51%, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0.7) 38%, ' +
+  'rgba(0, 0, 0, 0.5) 55%, rgba(0, 0, 0, 0.22) 75%, rgba(0, 0, 0, 0.06) 90%, rgba(0, 0, 0, 0) 100%)';
+
+/**
  * O logo animado, sem troca de imagem: um pincel percorre a faixa verde da espiral do miolo para fora e revela
  * o próprio logo por onde passa (uma máscara sobre logo-body.png). As folhas brotam em volta e o conjunto mergulha.
  */
@@ -155,9 +175,11 @@ function Mark({ t, onReady }: { t: SharedValue<number>; onReady: () => void }) {
       filter: [{ blur: 16 * z * z }],
     };
   });
+  const shadowStyle = useAnimatedStyle(() => ({ opacity: easeInOutQuad(span(t.value, T.shadow)) }));
 
   return (
     <Animated.View style={[styles.stage, stageStyle]}>
+      <Animated.View style={[styles.shadow, shadowStyle]} pointerEvents="none" />
       <View style={styles.logo}>
         <LogoBrush size={LOGO} reach={reach} fill={fill} onLoad={onReady} />
       </View>
@@ -170,6 +192,39 @@ function Mark({ t, onReady }: { t: SharedValue<number>; onReady: () => void }) {
   );
 }
 
+/* ---------- Fundo ---------- */
+
+/**
+ * A paisagem atrás do logo, escurecida (mais no centro) para o logo se destacar. Surge do preto quando carrega e
+ * acompanha a câmera bem menos que o logo, como algo mais distante: aproxima um pouco e avança no mergulho.
+ * Com "reduzir movimento" fica parada.
+ */
+function Backdrop({ t, reduce }: { t: SharedValue<number>; reduce: boolean }) {
+  const shown = useSharedValue(0);
+  const onLoad = useCallback(() => {
+    shown.set(
+      withTiming(1, { duration: BACKDROP_FADE_MS, easing: Easing.out(Easing.quad), reduceMotion: ReduceMotion.Never }),
+    );
+  }, [shown]);
+
+  const style = useAnimatedStyle(() => {
+    if (reduce) return { opacity: shown.value };
+    const v = t.value;
+    const z = span(v, T.zoom);
+    const scale = (1 + 0.05 * easeInOutQuad(span(v, T.push))) * (1 + 0.15 * z * z * z);
+    return { opacity: shown.value, transform: [{ scale }] };
+  });
+
+  return (
+    <>
+      <Animated.View style={[styles.cover, style]} pointerEvents="none">
+        <Image source={backdropImage} style={styles.cover} resizeMode="cover" fadeDuration={0} onLoad={onLoad} />
+      </Animated.View>
+      <View style={styles.scrim} pointerEvents="none" />
+    </>
+  );
+}
+
 /* ---------- Abertura ---------- */
 
 export type SplashMode = 'launch' | 'login';
@@ -177,7 +232,7 @@ export type SplashMode = 'launch' | 'login';
 /**
  * Abertura do app, ao abrir e logo depois de entrar. Ao abrir, começa já cobrindo a tela (no lugar da splash
  * nativa, que é só o fundo preto); depois de entrar, a cortina cobre o login primeiro. Então o pincel desenha o
- * logo, a câmera mergulha nele e a tela do app aparece por baixo (`reveal`).
+ * logo sobre a paisagem do fundo, a câmera mergulha nele e a tela do app aparece por baixo (`reveal`).
  * Com "reduzir movimento" ligado, o logo pronto só aparece e some.
  */
 export function AppSplash({
@@ -280,8 +335,12 @@ export function AppSplash({
       accessible
       accessibilityLabel={mode === 'launch' ? 'Abrindo o Meu Plantio' : 'Entrando no Meu Plantio'}
     >
+      <Backdrop t={t} reduce={reduce} />
       {reduce ? (
-        <Animated.Image source={logoFull} style={[styles.reduced, reducedStyle]} />
+        <Animated.View style={[styles.stage, reducedStyle]}>
+          <View style={styles.shadow} pointerEvents="none" />
+          <Image source={logoFull} style={styles.logo} />
+        </Animated.View>
       ) : (
         <Mark t={t} onReady={onImageReady} />
       )}
@@ -292,7 +351,14 @@ export function AppSplash({
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   curtain: { ...StyleSheet.absoluteFill, backgroundColor: BLACK, alignItems: 'center', justifyContent: 'center' },
+  cover: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
+  // Escurece a paisagem toda e mais um pouco atrás do logo (verde sobre verde, sem isso o logo se perderia)
+  scrim: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0, 0, 0, 0.42)',
+    backgroundImage: 'radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0.45) 0%, rgba(0, 0, 0, 0) 62%)',
+  },
   stage: { width: STAGE, height: STAGE, transformOrigin: [HX, HY, 0] },
   logo: { position: 'absolute', left: PAD, top: PAD, width: LOGO, height: LOGO },
-  reduced: { width: LOGO, height: LOGO },
+  shadow: { ...StyleSheet.absoluteFill, backgroundImage: SHADOW_GRADIENT },
 });

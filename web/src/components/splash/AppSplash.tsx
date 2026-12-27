@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../../lib/auth';
 import bodySrc from '../../assets/splash/logo-body.png';
+import backdropSrc from '../../assets/splash/splash-bg.webp';
 import { ART, BRUSH, BRUSH_LENGTH, HEAD, LEAVES, SPIRAL_CENTER } from './logoArt';
 
 /*
@@ -9,13 +10,15 @@ import { ART, BRUSH, BRUSH_LENGTH, HEAD, LEAVES, SPIRAL_CENTER } from './logoArt
  * sozinho, sem troca de imagem: um pincel percorre a faixa verde da espiral do miolo para fora, revelando o
  * próprio logo, enquanto a câmera se aproxima devagar. As folhas brotam quando a última volta passa por elas.
  * O logo gira de leve, a câmera mergulha no centro da espiral (desfocando e sumindo) e a página aparece por
- * baixo, ainda desfocada e um pouco menor. O fundo é o do tema (no escuro, quase preto como no app).
+ * baixo, ainda desfocada e um pouco menor. Atrás do logo fica a paisagem do fundo, escurecida, que surge quando
+ * carrega (sem atrasar a animação) e acompanha a câmera bem menos que o logo, como algo mais distante.
  *
  * Tudo sai de um relógio só (performance.now), escrito direto no DOM a cada quadro, sem renderizar o React.
  */
 
 /** Linha do tempo (ms), a mesma do app. */
 const T = {
+  shadow: [0, 450], // a sombra em volta do logo escurece o fundo antes do pincel ganhar corpo
   draw: [80, 1700], // o pincel desenha o logo, do miolo para fora
   fill: [1700, 160], // garante os últimos pixels que o pincel não alcança (imperceptível)
   leaf: 420, // duração do broto de cada folha (começa quando o pincel passa por ela)
@@ -156,17 +159,33 @@ export function AppSplash() {
   const [reduce] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [g] = useState(() => geometry(logoSize()));
   const [imagesReady, setImagesReady] = useState(false);
+  const [backdropReady, setBackdropReady] = useState(false);
   const [timedOut, setTimedOut] = useState(false);
   const [done, setDone] = useState(false);
 
   const curtain = useRef<HTMLDivElement>(null);
+  const backdrop = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const shadow = useRef<HTMLDivElement>(null);
   const strokes = useRef<(SVGPathElement | null)[]>([]);
   const fill = useRef<SVGRectElement>(null);
   const leaves = useRef<(HTMLImageElement | null)[]>([]);
 
   // A capa do index.html (mesma cor de fundo) segura a tela até aqui; agora esta abertura cobre a página
   useEffect(() => document.getElementById('boot-splash')?.remove(), []);
+
+  // Sem barra de rolagem enquanto a abertura está na tela. Na revelação, o #root ganha `transform`, `filter` e
+  // a altura da janela arredondada, e tudo que é `position: fixed` lá dentro passa a contar para a altura da
+  // página: um painel escondido fora da tela ou menos de 1px de arredondamento (zoom do Windows) bastava para
+  // a barra aparecer até o efeito acabar.
+  useEffect(() => {
+    if (done) return;
+    const html = document.documentElement;
+    html.style.overflow = 'hidden';
+    return () => {
+      html.style.overflow = '';
+    };
+  }, [done]);
 
   // As imagens do logo prontas para desenhar, para nada surgir pela metade
   useEffect(() => {
@@ -178,6 +197,13 @@ export function AppSplash() {
         return img.decode().catch(() => undefined);
       }),
     ).then(() => alive && setImagesReady(true));
+    // A paisagem do fundo é a imagem maior: a animação não espera por ela, que surge quando chegar
+    const bg = new Image();
+    bg.src = backdropSrc;
+    bg.decode().then(
+      () => alive && setBackdropReady(true),
+      () => undefined,
+    );
     const id = window.setTimeout(() => setTimedOut(true), MAX_WAIT_MS);
     return () => {
       alive = false;
@@ -198,6 +224,7 @@ export function AppSplash() {
         if (curtain.current) curtain.current.style.opacity = `${1 - easeInOutCubic(span(t, T_REDUCED.reveal))}`;
         return;
       }
+      if (shadow.current) shadow.current.style.opacity = `${easeInOutQuad(span(t, T.shadow))}`;
       // O pincel: cada trecho mostra a parte do caminho que ele já percorreu
       const reach = easeDraw(span(t, T.draw)) * BRUSH_LENGTH;
       BRUSH.forEach((seg, i) => {
@@ -228,6 +255,11 @@ export function AppSplash() {
         s.opacity = `${1 - f * f}`;
         s.transform = `scale(${push * (1 + 5 * z * z * z)}) rotate(${10 * easeInOutSine(span(t, T.tilt))}deg)`;
         s.filter = z > 0 ? `blur(${16 * g.k * z * z}px)` : '';
+      }
+      // O fundo, mais distante, acompanha bem menos: aproxima um pouco e avança no mergulho
+      if (backdrop.current) {
+        const scale = (1 + 0.05 * easeInOutQuad(span(t, T.push))) * (1 + 0.15 * z * z * z);
+        backdrop.current.style.transform = `scale(${scale})`;
       }
       // A página aparece: cresce de 94% para 100% e perde o desfoque
       const r = easeInOutCubic(span(t, T.reveal));
@@ -266,12 +298,17 @@ export function AppSplash() {
   const box = { left: g.pad, top: g.pad, width: g.logo, height: g.logo };
   return createPortal(
     <div ref={curtain} className="app-splash" role="status" aria-label="Abrindo o Meu Plantio">
+      <div className={`app-splash-backdrop${backdropReady ? ' is-ready' : ''}`} aria-hidden="true">
+        <div ref={backdrop} className="app-splash-backdrop-image" style={{ backgroundImage: `url(${backdropSrc})` }} />
+      </div>
       <div
         ref={stage}
         className="app-splash-stage"
         aria-hidden="true"
         style={{ width: g.stage, height: g.stage, transformOrigin: `${g.hx}px ${g.hy}px`, opacity: reduce ? 0 : 1 }}
       >
+        {/* Sombra em volta do logo (com "reduzir movimento" aparece junto com ele) */}
+        <div ref={shadow} className="app-splash-shadow" style={{ opacity: reduce ? 1 : 0 }} />
         <svg className="app-splash-layer" style={box} viewBox={`0 0 ${ART} ${ART}`}>
           {reduce ? null : (
             <defs>

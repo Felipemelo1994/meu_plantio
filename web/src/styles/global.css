@@ -2804,11 +2804,66 @@ input {
 
 /* ---------- Login ---------- */
 .login {
+  position: relative;
+  isolation: isolate;
   min-height: 100vh;
   display: grid;
   place-items: center;
   padding: 24px;
   background: radial-gradient(ellipse 900px 520px at 50% -5%, rgba(35, 167, 99, 0.22), transparent 70%), var(--bg);
+}
+
+/* A paisagem da abertura (components/splash/AppSplash.tsx), bem apagada, atrás do cartão */
+.login::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url('../assets/splash/splash-bg.webp') 47% 50% / cover no-repeat;
+  opacity: 0.2;
+  pointer-events: none;
+}
+
+html[data-theme='light'] .login::before {
+  opacity: 0.13;
+}
+
+/*
+ * Campos do login no vidro fosco dos cards e modais do app (mobile/src/components/glass/FrostGlass.tsx): desfoque
+ * bem largo e cores mais vivas, então a paisagem atrás vira só manchas de cor e o texto lê bem por cima. O cartão
+ * fica um pouco mais translúcido para o fundo chegar até os campos (um desfoque dentro de outro não enxerga a
+ * página, por isso o cartão não tem desfoque próprio).
+ */
+.login .login-card {
+  background: rgba(18, 21, 19, 0.6);
+}
+
+.login .field input {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(12, 16, 14, 0.28);
+  backdrop-filter: blur(40px) saturate(180%);
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.login .field input:focus {
+  border-color: var(--green);
+  background: rgba(35, 167, 99, 0.14);
+}
+
+html[data-theme='light'] .login .login-card {
+  background: rgba(255, 255, 255, 0.66);
+}
+
+html[data-theme='light'] .login .field input {
+  border-color: rgba(16, 24, 20, 0.12);
+  background: rgba(255, 255, 255, 0.42);
+}
+
+html[data-theme='light'] .login .field input:focus {
+  border-color: var(--green);
+  background: rgba(35, 167, 99, 0.1);
 }
 
 .login-card {
@@ -5603,8 +5658,64 @@ input {
   cursor: progress;
 }
 
+/* A paisagem do fundo: surge quando carrega (com o escurecimento junto, para o tema claro não ficar cinza antes) */
+.app-splash-backdrop {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 600ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  pointer-events: none;
+}
+
+.app-splash-backdrop.is-ready {
+  opacity: 1;
+}
+
+/*
+ * Recorte: na tela larga sobra altura e o corte é igual em cima e embaixo; no celular em pé sobra largura e a
+ * casa de palafita aparece à direita do logo (a mesma composição do app)
+ */
+.app-splash-backdrop-image {
+  position: absolute;
+  inset: 0;
+  background-color: #000;
+  background-repeat: no-repeat;
+  background-size: cover;
+  background-position: 47% 50%;
+  will-change: transform;
+}
+
+/* Escurece a paisagem toda e mais um pouco atrás do logo (verde sobre verde, sem isso o logo se perderia) */
+.app-splash-backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0.45) 0%, rgba(0, 0, 0, 0) 62%),
+    rgba(0, 0, 0, 0.42);
+}
+
 .app-splash-stage {
   position: relative;
+}
+
+/*
+ * Sombra em volta do logo: escurece a paisagem logo atrás dele (verde sobre verde, sem ela o logo se perde).
+ * Ocupa o palco inteiro, o dobro do logo, forte até a borda do logo e sumindo suave até a borda do palco.
+ */
+.app-splash-shadow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    circle closest-side at 50% 51%,
+    rgba(0, 0, 0, 0.78) 0%,
+    rgba(0, 0, 0, 0.7) 38%,
+    rgba(0, 0, 0, 0.5) 55%,
+    rgba(0, 0, 0, 0.22) 75%,
+    rgba(0, 0, 0, 0.06) 90%,
+    rgba(0, 0, 0, 0) 100%
+  );
 }
 
 .app-splash-layer {

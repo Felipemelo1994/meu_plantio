@@ -2,21 +2,23 @@ import { useEffect, useState, type ReactNode, type Ref } from 'react';
 import { Image, Platform, Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance, type TextInputProps } from 'react-native';
 import { AppIcon, type AppIconName } from '@/components/AppIcon';
 import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { FrostGlass } from '../glass/FrostGlass';
 import { GlassButton } from '../glass/GlassButton';
 import { brand, fonts, spacing } from '@/theme/tokens';
 
 /*
- * Formulário das telas de entrada (login e criar conta): rótulo acima do campo, campo em bloco escuro (como no
- * perfil) com ícone à esquerda e borda que fica verde no foco, e o botão verde padrão do app.
+ * Formulário das telas de entrada (login e criar conta): rótulo acima do campo, campo no vidro fosco dos cards e
+ * modais com ícone à esquerda e borda que fica verde no foco, e o botão verde padrão do app.
  */
 
 const FIELD_HEIGHT = 54;
+const FIELD_RADIUS = 18;
 const PLACEHOLDER = '#A3ABA6';
 const ICON = '#9AA19D';
 
 /**
- * Moldura do campo no estilo dos blocos do perfil: bloco escuro translúcido de cantos arredondados, com borda
- * fina que acende em verde no foco (ou vermelha com erro).
+ * Moldura do campo: o vidro fosco dos cards e modais (o fundo atrás, com a paisagem, vira só manchas de cor e o
+ * texto lê bem por cima), com borda fina que acende em verde no foco (ou vermelha com erro).
  */
 function FieldFrame({ active, error, children }: { active: boolean; error?: boolean; children: ReactNode }) {
   const p = useSharedValue(0);
@@ -24,11 +26,18 @@ function FieldFrame({ active, error, children }: { active: boolean; error?: bool
     p.set(withTiming(active || error ? 1 : 0, { duration: 200 }));
   }, [active, error, p]);
   const on = error ? brand.danger : brand.accent;
-  const style = useAnimatedStyle(() => ({
-    borderColor: interpolateColor(p.value, [0, 1], ['rgba(255,255,255,0.14)', on]),
-    backgroundColor: interpolateColor(p.value, [0, 1], ['rgba(255,255,255,0.06)', error ? 'rgba(240,93,93,0.08)' : 'rgba(35,167,99,0.12)']),
+  // Borda e tinta do foco numa camada sobre o vidro (o vidro cobriria a borda e o fundo da própria moldura)
+  const edge = useAnimatedStyle(() => ({
+    borderColor: interpolateColor(p.value, [0, 1], ['rgba(255,255,255,0.16)', on]),
+    backgroundColor: interpolateColor(p.value, [0, 1], ['rgba(255,255,255,0.03)', error ? 'rgba(240,93,93,0.1)' : 'rgba(35,167,99,0.14)']),
   }));
-  return <Animated.View style={[styles.frame, style]}>{children}</Animated.View>;
+  return (
+    <View style={styles.frame}>
+      <FrostGlass radius={FIELD_RADIUS} />
+      <Animated.View pointerEvents="none" style={[styles.frameEdge, edge]} />
+      {children}
+    </View>
+  );
 }
 
 export interface AuthFieldProps extends TextInputProps {
@@ -218,9 +227,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     paddingHorizontal: 16,
-    borderRadius: 18,
-    borderWidth: 1,
+    borderRadius: FIELD_RADIUS,
   },
+  frameEdge: { ...StyleSheet.absoluteFill, borderRadius: FIELD_RADIUS, borderCurve: 'continuous', borderWidth: 1 },
   input: { flex: 1, color: '#FFFFFF', fontFamily: fonts.regular, fontSize: 14, paddingVertical: 0 },
   // O TextInput do Android tem ~4dp de padding interno; alinha o texto do seletor com os inputs.
   pressText: { includeFontPadding: false, paddingLeft: Platform.OS === 'android' ? 4 : 0 },
