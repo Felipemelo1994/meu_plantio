@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import { BrandSeal } from '../components/Brand';
+import { LogoLoader } from '../components/LogoLoader';
 import { useAuth } from '../lib/auth';
 
 export function LoginPage() {
@@ -66,6 +67,7 @@ export function LoginPage() {
         ) : null}
 
         <button type="submit" className="button-primary is-block" disabled={busy}>
+          {busy ? <LogoLoader size={20} color="currentColor" /> : null}
           {busy ? 'Entrando…' : 'Entrar'}
         </button>
       </form>

@@ -2028,10 +2028,6 @@ input {
   height: 40px;
 }
 
-.circle-button.is-spinning svg {
-  animation: spin 0.9s linear infinite;
-}
-
 .button-primary,
 .button-secondary {
   display: inline-flex;
@@ -2926,18 +2922,108 @@ input {
   text-align: center;
 }
 
-.spinner {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  border: 3px solid var(--hairline);
-  border-top-color: var(--green);
-  animation: spin 0.8s linear infinite;
+/* ---------- Carregamento: o logo se formando e girando (LogoLoader, a mesma flor do app) ----------
+   O estilo parado de cada peça é a flor pronta; só a animação começa dela escondida. Com "reduzir movimento", o
+   site desliga as animações (regra no fim do arquivo) e a flor aparece pronta e parada. */
+.logo-loader {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  color: var(--green);
+  vertical-align: middle;
 }
 
-@keyframes spin {
+/* Gira em volta do centro da espiral (um pouco abaixo do centro da imagem) */
+.logo-loader-turn {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 53.6%;
+  animation: logo-loader-turn 0.85s linear infinite;
+}
+
+.logo-loader-body,
+.logo-loader-leaf {
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+.logo-loader-body {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Um trecho do pincel (comprimento normalizado em 100): se desenha no tempo dele (atraso e duração vêm do
+   componente), começando invisível de verdade, sem a ponta redonda aparecer antes da hora */
+.logo-loader-stroke {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 101 101;
+  stroke-dashoffset: 1;
+  animation-name: logo-loader-draw;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+
+/* Completa os poucos pixels que o pincel não alcança, no fim */
+.logo-loader-fill {
+  fill: currentColor;
+  animation-name: logo-loader-show;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+
+/* Cada folha brota quando o pincel passa por ela: cresce passando um pouco do tamanho, vinda de perto do centro */
+.logo-loader-leaf {
+  position: absolute;
+  background: currentColor;
+  animation-name: logo-loader-leaf;
+  animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
+  animation-fill-mode: both;
+}
+
+@keyframes logo-loader-turn {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@keyframes logo-loader-draw {
+  0% {
+    stroke-dashoffset: 101;
+    opacity: 0;
+  }
+  1% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 1;
+    opacity: 1;
+  }
+}
+
+@keyframes logo-loader-show {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes logo-loader-leaf {
+  0% {
+    opacity: 0;
+    transform: translate(var(--fx), var(--fy)) rotate(-28deg) scale(0.001);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: none;
   }
 }
 

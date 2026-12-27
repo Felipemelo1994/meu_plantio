@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   StyleSheet,
   View,
-  type ImageStyle,
   type LayoutChangeEvent,
   type ScrollView as RNScrollView,
   type ScrollViewProps,
   type StyleProp,
+  type ViewStyle,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { GestureDetector, ScrollView, usePanGesture } from 'react-native-gesture-handler';
@@ -31,36 +31,44 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { LogoBloom } from '@/components/splash/LogoParts';
 import { useColors } from '@/theme/ThemeProvider';
 
-const logo = require('../../assets/images/logo.png');
-
 const LOGO = 34;
 const BLOOM = 44; // lado da flor do puxar para atualizar
 const TRIGGER = 76; // quanto a lista precisa descer para atualizar (a flor fica completa aqui)
 const HOLD = 64; // altura em que a flor fica girando enquanto atualiza
 const MAX = 130; // limite do puxão (resiste como um elástico)
 const TURN_MS = 850; // uma volta da flor
+const FORM_MS = 900; // a flor do carregamento se forma ao aparecer
 const MIN_SPIN_MS = TURN_MS; // os dados locais voltam na hora: a flor dá ao menos uma volta
 const SPRING = { damping: 18, stiffness: 180, mass: 0.8 };
+/** A flor gira em volta do centro da espiral (um pouco abaixo do centro da imagem). */
+const SPIN_ORIGIN: ViewStyle['transformOrigin'] = ['50%', '53.6%', 0];
 
 /**
- * O indicador de carregamento do app: o logo girando, no lugar do círculo do sistema. Verde do tema por padrão;
- * `color` troca a cor (ex.: branco sobre o botão verde).
+ * O indicador de carregamento do app, a mesma flor do puxar para atualizar: ao aparecer, ela se forma do miolo para
+ * fora (o pincel desenha a espiral e as folhas brotam) já girando, e segue girando enquanto carrega. Verde do tema
+ * por padrão; `color` troca a cor (ex.: branco sobre o botão verde).
  */
-export function LogoSpinner({ size = LOGO, color, style }: { size?: number; color?: string; style?: StyleProp<ImageStyle> }) {
+export function LogoSpinner({ size = LOGO, color, style }: { size?: number; color?: string; style?: StyleProp<ViewStyle> }) {
   const colors = useColors();
+  const progress = useSharedValue(0);
   const spin = useSharedValue(0);
   useEffect(() => {
+    progress.set(withTiming(1, { duration: FORM_MS, easing: Easing.out(Easing.quad) }));
     spin.set(withRepeat(withTiming(360, { duration: TURN_MS, easing: Easing.linear }), -1, false));
-    return () => cancelAnimation(spin);
-  }, [spin]);
+    return () => {
+      cancelAnimation(progress);
+      cancelAnimation(spin);
+    };
+  }, [progress, spin]);
   const rotate = useAnimatedStyle(() => ({ transform: [{ rotate: `${spin.value}deg` }] }));
   return (
-    <Animated.Image
-      source={logo}
+    <Animated.View
       accessibilityRole="progressbar"
       accessibilityLabel="Carregando"
-      style={[{ width: size, height: size, tintColor: color ?? colors.accentInk }, style, rotate]}
-    />
+      style={[{ width: size, height: size, transformOrigin: SPIN_ORIGIN }, style, rotate]}
+    >
+      <LogoBloom progress={progress} size={size} color={color ?? colors.accentInk} />
+    </Animated.View>
   );
 }
 
@@ -284,7 +292,7 @@ export function LogoRefreshScrollView({
     <GestureDetector gesture={pan}>
       <View style={[styles.root, style]}>
         <Animated.View pointerEvents="none" style={[styles.bloom, bloomStyle]}>
-          {/* Numa cor só, como o logo de carregamento (LogoSpinner) */}
+          {/* Numa cor só, como o carregamento do resto do app (LogoSpinner) */}
           <LogoBloom progress={bloom} size={BLOOM} color={colors.accentInk} />
         </Animated.View>
         <Animated.View style={[styles.root, listStyle]}>
@@ -316,6 +324,5 @@ export function LogoRefreshScrollView({
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  // Gira em volta do centro da espiral (um pouco abaixo do centro da imagem)
-  bloom: { position: 'absolute', top: 0, alignSelf: 'center', width: BLOOM, height: BLOOM, transformOrigin: ['50%', '53.6%', 0] },
+  bloom: { position: 'absolute', top: 0, alignSelf: 'center', width: BLOOM, height: BLOOM, transformOrigin: SPIN_ORIGIN },
 });

@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { ChevronRight, Refresh } from '../lib/icons';
 import type { FertilizationStatus } from '../lib/api';
 import { initials } from '../lib/format';
+import { LogoLoader } from './LogoLoader';
 import { statusMeta } from '../lib/status';
 import { PlantIcon } from './icons';
 
@@ -198,14 +199,12 @@ export function CircleButton({
   onClick,
   children,
   to,
-  spinning,
   small,
 }: {
   label: string;
   onClick?: () => void;
   children: ReactNode;
   to?: string;
-  spinning?: boolean;
   small?: boolean;
 }) {
   const size = small ? ' is-small' : '';
@@ -217,16 +216,17 @@ export function CircleButton({
     );
   }
   return (
-    <button type="button" className={`circle-button${size}${spinning ? ' is-spinning' : ''}`} aria-label={label} title={label} onClick={onClick}>
+    <button type="button" className={`circle-button${size}`} aria-label={label} title={label} onClick={onClick}>
       {children}
     </button>
   );
 }
 
+/** Atualiza os dados da tela; enquanto busca, o ícone dá lugar ao logo se formando e girando. */
 export function RefreshButton({ onClick, fetching, small }: { onClick: () => void; fetching: boolean; small?: boolean }) {
   return (
-    <CircleButton label="Atualizar dados" onClick={onClick} spinning={fetching} small={small}>
-      <Refresh size={small ? 18 : 20} />
+    <CircleButton label={fetching ? 'Atualizando dados' : 'Atualizar dados'} onClick={onClick} small={small}>
+      {fetching ? <LogoLoader size={small ? 24 : 28} /> : <Refresh size={small ? 18 : 20} />}
     </CircleButton>
   );
 }
@@ -264,7 +264,7 @@ export function Pills<T extends string | number>({
 export function LoadingState({ label = 'Carregando…' }: { label?: string }) {
   return (
     <div className="state" role="status">
-      <span className="spinner" aria-hidden="true" />
+      <LogoLoader />
       {label}
     </div>
   );

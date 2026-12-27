@@ -6,6 +6,7 @@ import { plural } from '../lib/format';
 import { formatArea, placementIn, ringArea, selfIntersects, type Ring } from '../lib/geo';
 import { AreaEditor, type AreaContext, type DraftArea } from './AreaEditor';
 import { NucleoIcon } from './icons';
+import { LogoLoader } from './LogoLoader';
 import { Modal } from './Modal';
 import { Pills } from './ui';
 
@@ -195,6 +196,7 @@ export function NucleoForm({
             Cancelar
           </button>
           <button type="submit" className="button-primary" disabled={busy}>
+            {busy ? <LogoLoader size={20} color="currentColor" /> : null}
             {busy ? 'Salvando…' : nucleo ? 'Salvar' : 'Criar núcleo'}
           </button>
         </>

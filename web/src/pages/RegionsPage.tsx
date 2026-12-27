@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { MapIcon, MapPinned, Pencil, Plus, Trash, Users } from '../lib/icons';
 import { NucleoForm } from '../components/NucleoForm';
 import { NucleoIcon } from '../components/icons';
+import { LogoLoader } from '../components/LogoLoader';
 import { Modal } from '../components/Modal';
 import { PanelColumn, PanelHeader } from '../components/Panel';
 import { StateShape } from '../components/StateShape';
@@ -349,6 +350,7 @@ function RegionForm({
             Cancelar
           </button>
           <button type="submit" className="button-primary" disabled={busy}>
+            {busy ? <LogoLoader size={20} color="currentColor" /> : null}
             {busy ? 'Salvando…' : region ? 'Salvar' : 'Criar região'}
           </button>
         </>
@@ -449,6 +451,7 @@ function ConfirmDelete({
               }
             }}
           >
+            {busy ? <LogoLoader size={20} color="currentColor" /> : null}
             {busy ? 'Removendo…' : 'Remover'}
           </button>
         </>

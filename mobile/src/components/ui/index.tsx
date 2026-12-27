@@ -307,7 +307,7 @@ export function Loading() {
   const styles = useStyles(makeStyles);
   return (
     <View style={[styles.flex, styles.center, { padding: spacing.xxl }]}>
-      <LogoSpinner size={40} />
+      <LogoSpinner size={44} />
     </View>
   );
 }
