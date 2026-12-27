@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Location from 'expo-location';
 import { AppIcon, type AppIconName } from '@/components/AppIcon';
 import { Camera, Map, Marker, NativeUserLocation, type CameraRef, type MapRef } from '@maplibre/maplibre-react-native';
-import Animated, { FadeIn, FadeInDown, FadeOut, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInDown, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AddressSearch } from './AddressSearch';
 import { AreaLayers, type AreaShape } from './AreaLayers';
 import { FrostGlass, GlassButton } from './glass';
 import { BackgroundBlurTarget } from './glass/BlurTargets';
@@ -14,28 +15,20 @@ import { interactiveProps, plantPoints, type MapPoint } from './PlantLocationMap
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { regionBounds } from '@/lib/brStates';
+import { reverse, type Coords, type Place } from '@/lib/geocode';
 import { insideRing, ringsBounds } from '@/lib/geo';
 import { brand, fonts, motion, spacing, type Palette } from '@/theme/tokens';
 import * as Haptics from 'expo-haptics';
 import { useColors, useStyles } from '@/theme/ThemeProvider';
 import { LogoSpinner } from '@/components/LogoRefresh';
 
-export interface Coords {
-  latitude: number;
-  longitude: number;
-}
+export type { Coords };
 
 /** Local escolhido: coordenadas, endereço legível e a precisão do GPS (quando veio do GPS e não foi ajustado). */
 export interface PickedLocation {
   coords: Coords;
   address: string;
   accuracy: number | null;
-}
-
-/** Endereço em duas linhas: rua e número em cima; bairro, cidade e estado embaixo. */
-interface Place {
-  title: string;
-  subtitle: string;
 }
 
 /** Sem local, sem GPS e sem região conhecida: começa em Manaus. */
@@ -45,23 +38,6 @@ const NEAR_ZOOM = 16.5;
 
 type Bounds = [number, number, number, number];
 const inside = (b: Bounds, c: Coords) => c.longitude >= b[0] && c.longitude <= b[2] && c.latitude >= b[1] && c.latitude <= b[3];
-
-function toPlace(a: Location.LocationGeocodedAddress | undefined): Place | null {
-  if (!a) return null;
-  const street = [a.street, a.streetNumber].filter(Boolean).join(', ');
-  const title = street || a.name || a.district || a.city || 'Local sem nome';
-  const subtitle = [a.district !== title ? a.district : null, a.city ?? a.subregion, a.region].filter(Boolean).join(' · ');
-  return { title, subtitle };
-}
-
-async function reverse(c: Coords): Promise<Place | null> {
-  try {
-    const [a] = await Location.reverseGeocodeAsync(c);
-    return toPlace(a);
-  } catch {
-    return null;
-  }
-}
 
 /** Distância em metros entre dois pontos (aproximação plana, boa para distâncias curtas). */
 function meters(a: Coords, b: Coords) {
@@ -109,9 +85,6 @@ export function LocationPicker({
   // Áreas do núcleo e dos plantios: o mapa abre no núcleo e o cartão diz em que plantio o pino está
   const [shapes, setShapes] = useState<AreaShape[]>([]);
   const plantioHere = shapes.find((s) => s.kind === 'plantio' && insideRing(center.longitude, center.latitude, s.area)) ?? null;
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState<(Place & Coords)[] | null>(null);
-  const [searching, setSearching] = useState(false);
   const lookup = useRef(0);
 
   // Pino: levanta enquanto o mapa se move
@@ -215,34 +188,6 @@ export function LocationPicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
-  const search = async () => {
-    const q = query.trim();
-    if (q.length < 3) return;
-    Keyboard.dismiss();
-    setSearching(true);
-    try {
-      const found = (await Location.geocodeAsync(q)).slice(0, 4);
-      const named = await Promise.all(
-        found.map(async (f) => {
-          const c = { latitude: f.latitude, longitude: f.longitude };
-          const p = (await reverse(c)) ?? { title: q, subtitle: `${c.latitude.toFixed(5)}, ${c.longitude.toFixed(5)}` };
-          return { ...p, ...c };
-        }),
-      );
-      setResults(named);
-    } catch {
-      setResults([]);
-    } finally {
-      setSearching(false);
-    }
-  };
-
-  const pickResult = (r: Place & Coords) => {
-    setResults(null);
-    setQuery(r.title);
-    moveTo(r);
-  };
-
   const confirm = () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     const address = place ? [place.title, place.subtitle].filter(Boolean).join(' - ') : '';
@@ -326,73 +271,15 @@ export function LocationPicker({
 
           {/* Topo: fechar + busca de endereço */}
           <View style={[styles.top, { paddingTop: insets.top + spacing.sm }]}>
-            <View style={styles.searchRow}>
-              <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Fechar" hitSlop={6} style={styles.roundBtn}>
-                <FrostGlass radius={23} />
-                <AppIcon name="close" size={22} color={colors.text} />
-              </Pressable>
-              <View style={styles.search}>
-                <FrostGlass radius={23} />
-                <AppIcon name="search" size={18} color={colors.ink(0.7)} />
-                <TextInput
-                  value={query}
-                  onChangeText={(v) => {
-                    setQuery(v);
-                    if (!v) setResults(null);
-                  }}
-                  onSubmitEditing={search}
-                  placeholder="Buscar endereço ou lugar"
-                  placeholderTextColor="#A3ABA6"
-                  returnKeyType="search"
-                  selectionColor={brand.accent}
-                  style={styles.searchInput}
-                />
-                {searching ? <LogoSpinner size={20} /> : null}
-                {query && !searching ? (
-                  <Pressable
-                    onPress={() => {
-                      setQuery('');
-                      setResults(null);
-                    }}
-                    hitSlop={8}
-                    accessibilityLabel="Limpar busca"
-                  >
-                    <AppIcon name="close-circle" size={18} color={colors.ink(0.6)} />
-                  </Pressable>
-                ) : null}
-              </View>
-            </View>
-            {results ? (
-              <Animated.View entering={FadeInDown.duration(220)} exiting={FadeOut.duration(150)} style={styles.results}>
-                <FrostGlass radius={22} />
-                {results.length === 0 ? (
-                  <Text style={styles.empty}>Nenhum lugar encontrado. Tente rua, bairro ou cidade.</Text>
-                ) : (
-                  results.map((r, i) => (
-                    <Pressable
-                      key={`${r.latitude},${r.longitude}`}
-                      onPress={() => pickResult(r)}
-                      style={[styles.result, i > 0 && styles.resultDivider]}
-                      accessibilityRole="button"
-                    >
-                      <View style={styles.resultIcon}>
-                        <AppIcon name="location" size={16} color={colors.accentInk} />
-                      </View>
-                      <View style={styles.flex}>
-                        <Text style={styles.resultTitle} numberOfLines={1}>
-                          {r.title}
-                        </Text>
-                        {r.subtitle ? (
-                          <Text style={styles.resultSub} numberOfLines={1}>
-                            {r.subtitle}
-                          </Text>
-                        ) : null}
-                      </View>
-                    </Pressable>
-                  ))
-                )}
-              </Animated.View>
-            ) : null}
+            <AddressSearch
+              leading={
+                <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Fechar" hitSlop={6} style={styles.roundBtn}>
+                  <FrostGlass radius={23} />
+                  <AppIcon name="close" size={22} color={colors.text} />
+                </Pressable>
+              }
+              onPick={moveTo}
+            />
           </View>
 
           {/* Lateral: minha localização e zoom */}
@@ -513,24 +400,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   pinTail: { width: 3, height: 14, marginTop: -2, borderRadius: 2, backgroundColor: '#F3F6F1' },
   pinShadow: { position: 'absolute', top: '50%', marginTop: -3, width: 16, height: 6, borderRadius: 4, backgroundColor: '#000' },
   top: { position: 'absolute', left: 0, right: 0, top: 0, paddingHorizontal: spacing.md, gap: spacing.sm },
-  searchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   roundBtn: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
-  search: { flex: 1, height: 46, borderRadius: 23, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16 },
-  searchInput: { flex: 1, color: colors.text, fontFamily: fonts.regular, fontSize: 14, paddingVertical: 0 },
-  results: { borderRadius: 22, overflow: 'hidden', paddingVertical: 4 },
-  result: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 11 },
-  resultDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.ink(0.12) },
-  resultIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(35,167,99,0.2)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  resultTitle: { color: colors.text, fontFamily: fonts.semibold, fontSize: 14 },
-  resultSub: { color: colors.ink(0.6), fontFamily: fonts.regular, fontSize: 12 },
-  empty: { color: colors.ink(0.7), fontFamily: fonts.regular, fontSize: 13, padding: 14 },
   side: { position: 'absolute', right: spacing.md, gap: spacing.sm, alignItems: 'center' },
   zoom: { width: 46, borderRadius: 23, overflow: 'hidden', alignItems: 'center' },
   zoomBtn: { width: 46, height: 44, alignItems: 'center', justifyContent: 'center' },
