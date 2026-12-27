@@ -72,6 +72,7 @@ export function SyncModal({ visible, onClose }: { visible: boolean; onClose: () 
     <GlassModal
       visible={visible}
       onClose={onClose}
+      scroll={false}
       title="Sincronização"
       icon={icon}
       iconColor={color}

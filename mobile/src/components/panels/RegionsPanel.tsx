@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { AppIcon } from '@/components/AppIcon';
 import { AreaPicker } from '@/components/AreaPicker';
 import type { AreaShape } from '@/components/AreaLayers';
-import { GlassButton, GlassInput, GlassModal, GlassModalScroll, GlassSelect, PressableScale } from '@/components/glass';
+import { GlassButton, GlassInput, GlassModal, GlassSelect, PressableScale } from '@/components/glass';
 import { MapSheet } from '@/components/MapSheet';
 import { MiniCard, SectionTitle } from '@/components/profile/ProfileView';
 import { RoundButton, SheetChip } from '@/components/sheet';
@@ -283,7 +283,8 @@ export function RegionsPanel({ top, fullTop, onClose }: { top: number; fullTop: 
                 }
               />
             </View>
-            <GlassModalScroll style={styles.plantioList} contentContainerStyle={styles.group} nestedScrollEnabled>
+            {/* Parte do formulário: com muitos plantios (ou o teclado aberto), a folha inteira rola */}
+            <View style={styles.group}>
               {plantios.map((p) => (
                 <PressableScale
                   key={p.key}
@@ -309,7 +310,7 @@ export function RegionsPanel({ top, fullTop, onClose }: { top: number; fullTop: 
                   </View>
                 </PressableScale>
               ))}
-            </GlassModalScroll>
+            </View>
             {!plantios.length ? (
               <Text style={styles.sub}>
                 Um núcleo pode ter vários plantios, inclusive fora da área dele. Cada planta entra no plantio onde foi marcada.
@@ -540,6 +541,5 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   areaRow: { ...tile(colors), flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md },
   areaRowEmpty: { borderStyle: 'dashed', borderColor: 'rgba(75,227,143,0.5)', borderWidth: 1 },
   areaIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
-  plantioList: { maxHeight: 220, flexGrow: 0 },
   plantioHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.xs },
 });

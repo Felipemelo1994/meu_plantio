@@ -15,6 +15,7 @@ import {
 import { useNavigation } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import { useKeyboardState } from 'react-native-keyboard-controller';
 import Animated, {
   Easing,
   interpolate,
@@ -103,7 +104,8 @@ export default function HomeScreen() {
   const { user, isCoordinator } = useAuth();
   const insets = useSafeAreaInsets();
   const bottomInset = useBottomInset(); // sem o teclado: a folha não pula quando ele abre
-  const keyboard = Math.max(insets.bottom - bottomInset, 0); // altura do teclado aberto (a lista rola até acima dele)
+  // Altura do teclado aberto: a lista ganha esse espaço embaixo e rola até acima dele
+  const keyboard = useKeyboardState((s) => (s.isVisible ? s.height : 0));
   const window = useWindowDimensions();
   // Altura real da tela (medida): no Android com a tela de ponta a ponta, a da janela não conta a barra de navegação
   const [height, setHeight] = useState(window.height);

@@ -4,6 +4,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFonts, Poppins_400Regular, Poppins_500Medium, Poppins_600SemiBold, Poppins_700Bold } from '@expo-google-fonts/poppins';
 import { RubikDirt_400Regular } from '@expo-google-fonts/rubik-dirt';
@@ -89,13 +90,18 @@ export default function RootLayout() {
   return (
     // Raiz dos gestos (arrastar a folha da tela principal e o cartão rápido da planta)
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <SafeAreaProvider>
-        <ThemeProvider>
-          <AuthProvider>
-            <RootNavigator />
-          </AuthProvider>
-        </ThemeProvider>
-      </SafeAreaProvider>
+      {/* Teclado: o app ocupa a tela de ponta a ponta, e no Android o sistema não encolhe mais a tela quando o
+          teclado abre. O provedor acompanha o teclado quadro a quadro (inclusive dentro dos modais) para as listas
+          rolarem até o campo e as folhas subirem junto com ele. */}
+      <KeyboardProvider>
+        <SafeAreaProvider>
+          <ThemeProvider>
+            <AuthProvider>
+              <RootNavigator />
+            </AuthProvider>
+          </ThemeProvider>
+        </SafeAreaProvider>
+      </KeyboardProvider>
     </GestureHandlerRootView>
   );
 }

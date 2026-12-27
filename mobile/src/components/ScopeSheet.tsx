@@ -46,7 +46,7 @@ export function ScopeSheet({ visible, onClose }: { visible: boolean; onClose: ()
   };
 
   return (
-    <GlassModal visible={visible} onClose={onClose} title="O que mostrar" icon={NUCLEO_ICON} iconColor={colors.accentInk}>
+    <GlassModal visible={visible} onClose={onClose} title="O que mostrar" icon={NUCLEO_ICON} iconColor={colors.accentInk} scroll={false}>
       {!regions ? (
         <LogoSpinner size={24} style={styles.loading} />
       ) : (

@@ -8,6 +8,9 @@ const KEYBOARD_THRESHOLD = 120;
  * baixo passa a ser a altura do teclado: o que se posiciona pela base (barra de abas, folha do Início) pularia
  * para cima dele. Aqui ela continua sendo só a da barra de navegação.
  */
+/** Folga entre o campo em foco e o teclado: a caixa do campo inteira fica à vista, não só o cursor. */
+export const KEYBOARD_OFFSET = 32;
+
 export function useBottomInset() {
   const { bottom } = useSafeAreaInsets();
   if (bottom <= KEYBOARD_THRESHOLD) return bottom;

@@ -45,7 +45,7 @@ export function GlassSelect<T extends string>({
       ) : (
         <GlassField label={label} value={selected?.label} placeholder={placeholder} onPress={() => setOpen(true)} error={error} />
       )}
-      <GlassModal visible={open} onClose={() => setOpen(false)} title={label} presentation="sheet">
+      <GlassModal visible={open} onClose={() => setOpen(false)} title={label} presentation="sheet" scroll={false}>
         {/* Listas longas (ex.: os 27 estados) rolam dentro do modal */}
         <GlassModalScroll
           style={options.length > 7 ? styles.scroll : undefined}

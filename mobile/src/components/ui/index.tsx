@@ -1,5 +1,6 @@
 import { Children, isValidElement, type ReactNode } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { AppIcon, type AppIconName } from '../AppIcon';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
@@ -13,6 +14,7 @@ import { useTheme, useColors, useStyles } from '@/theme/ThemeProvider';
 import { brand, fadeIn, fonts, motion, radius, spacing, type as t, type Palette } from '@/theme/tokens';
 import type { FertilizationStatus } from '@/lib/api';
 import { LogoSpinner } from '@/components/LogoRefresh';
+import { KEYBOARD_OFFSET } from '@/lib/insets';
 
 /* ---------- Animação de entrada (sobe e aparece, em cascata pelo índice) ---------- */
 export function Appear({ index = 0, children, style }: { index?: number; children: ReactNode; style?: StyleProp<ViewStyle> }) {
@@ -59,13 +61,15 @@ export function Screen({
     <AmbientBackground glow={glow}>
       {header}
       {scroll ? (
-        <ScrollView
+        // Rola sozinha até o campo em foco, logo acima do teclado (no Android a tela não encolhe com ele)
+        <KeyboardAwareScrollView
+          bottomOffset={KEYBOARD_OFFSET}
           contentContainerStyle={[styles.content, { paddingBottom: bottom }, contentStyle]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
           {items}
-        </ScrollView>
+        </KeyboardAwareScrollView>
       ) : (
         <View style={[styles.content, styles.flex, contentStyle]}>{items}</View>
       )}

@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import { KeyboardAwareScrollView, KeyboardController } from 'react-native-keyboard-controller';
 import Animated, {
   Easing,
   FadeIn,
@@ -19,7 +20,7 @@ import { NoBackgroundBlur } from '@/components/glass/BlurTargets';
 import { FrostGlass } from '@/components/glass/FrostGlass';
 import { TAB_BAR_SPACE } from '@/components/glass/GlassTabBar';
 import { RoundButton, SHEET_RADIUS } from '@/components/sheet';
-import { useBottomInset } from '@/lib/insets';
+import { KEYBOARD_OFFSET } from '@/lib/insets';
 import { fadeOut, fonts, spacing, type Palette } from '@/theme/tokens';
 import { useStyles, useColors } from '@/theme/ThemeProvider';
 
@@ -68,7 +69,6 @@ export function MapSheet({
   const colors = useColors();
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
-  const keyboard = Math.max(insets.bottom - useBottomInset(), 0);
 
   // O painel tem a altura da tela inteira (a partir de fullTop) e fica deslocado para baixo: offset = posição inicial
   const rest = top - fullTop;
@@ -154,7 +154,15 @@ export function MapSheet({
         style={[styles.bar, { paddingTop: insets.top + spacing.sm }]}
       >
         <LinearGradient pointerEvents="none" {...fadeOut(colors.veil, 0.85)} style={StyleSheet.absoluteFill} />
-        <RoundButton icon="chevron-back" label="Voltar" onPress={onClose} />
+        <RoundButton
+          icon="chevron-back"
+          label="Voltar"
+          onPress={() => {
+            // Fecha o teclado antes: no Android, se o campo em foco some (ex.: sair da edição), ele ficava aberto
+            KeyboardController.dismiss();
+            onClose();
+          }}
+        />
         <Text style={styles.title} numberOfLines={1}>
           {title}
         </Text>
@@ -180,12 +188,14 @@ export function MapSheet({
               <View style={styles.grabber} />
             </Pressable>
           </GestureDetector>
-          <ScrollView
+          {/* Com o teclado aberto, rola sozinha até o campo em foco e abre espaço embaixo para ele */}
+          <KeyboardAwareScrollView
+            bottomOffset={KEYBOARD_OFFSET}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={[
-              // Embaixo: espaço da barra de abas, da parte do painel fora da tela e do teclado aberto
-              { paddingBottom: TAB_BAR_SPACE + spacing.lg + (expanded ? 0 : rest) + keyboard },
+              // Embaixo: espaço da barra de abas e da parte do painel fora da tela
+              { paddingBottom: TAB_BAR_SPACE + spacing.lg + (expanded ? 0 : rest) },
             ]}
           >
             {ready ? (
@@ -194,7 +204,7 @@ export function MapSheet({
                 <NoBackgroundBlur>{children}</NoBackgroundBlur>
               </Animated.View>
             ) : null}
-          </ScrollView>
+          </KeyboardAwareScrollView>
         </Animated.View>
       </Animated.View>
 

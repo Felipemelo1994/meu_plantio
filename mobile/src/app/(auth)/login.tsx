@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View, type TextInputInstance } from 'react-native';
+import { StyleSheet, Text, View, type TextInputInstance } from 'react-native';
 import { router } from 'expo-router';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AmbientBackground, GlassButton, GlassModal } from '@/components/glass';
 import { AuthButton, AuthField, AuthFooter, BrandTitle, authStyles } from '@/components/auth/AuthForm';
@@ -8,6 +9,7 @@ import { SectionTitle } from '@/components/profile/ProfileView';
 import { HeroArt } from '@/components/sheet';
 import { Appear } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
+import { KEYBOARD_OFFSET, useBottomInset } from '@/lib/insets';
 import { fonts, spacing } from '@/theme/tokens';
 
 /**
@@ -17,6 +19,7 @@ import { fonts, spacing } from '@/theme/tokens';
 export default function LoginScreen() {
   const { signIn } = useAuth();
   const insets = useSafeAreaInsets();
+  const bottomInset = useBottomInset();
   const passwordRef = useRef<TextInputInstance>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -39,67 +42,67 @@ export default function LoginScreen() {
 
   return (
     <AmbientBackground>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
-        <ScrollView
-          contentContainerStyle={[styles.content, { paddingTop: insets.top + spacing.lg, paddingBottom: insets.bottom + spacing.xl }]}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Topo no estilo do perfil: capa com o selo da marca num círculo sobreposto à base, título e apoio */}
-          <Appear index={0} style={styles.header}>
-            <View style={styles.cover}>
-              <HeroArt />
-            </View>
-            <View style={styles.seal}>
-              <BrandTitle />
-            </View>
-            <View style={styles.identity}>
-              <Text style={styles.title}>Bem-vindo de volta</Text>
-              <Text style={styles.about}>Informe seu e-mail e senha para continuar</Text>
-            </View>
-          </Appear>
+      {/* Rola sozinha até o campo em foco, logo acima do teclado */}
+      <KeyboardAwareScrollView
+        bottomOffset={KEYBOARD_OFFSET}
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + spacing.lg, paddingBottom: bottomInset + spacing.xl }]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Topo no estilo do perfil: capa com o selo da marca num círculo sobreposto à base, título e apoio */}
+        <Appear index={0} style={styles.header}>
+          <View style={styles.cover}>
+            <HeroArt />
+          </View>
+          <View style={styles.seal}>
+            <BrandTitle />
+          </View>
+          <View style={styles.identity}>
+            <Text style={styles.title}>Bem-vindo de volta</Text>
+            <Text style={styles.about}>Informe seu e-mail e senha para continuar</Text>
+          </View>
+        </Appear>
 
-          <Appear index={1} style={styles.fields}>
-            <SectionTitle>Entrar na conta</SectionTitle>
-            <AuthField
-              label="E-mail"
-              icon="mail-outline"
-              placeholder="Endereço de e-mail"
-              value={email}
-              onChangeText={setEmail}
-              autoCapitalize="none"
-              autoComplete="email"
-              keyboardType="email-address"
-              returnKeyType="next"
-              onSubmitEditing={() => passwordRef.current?.focus()}
-            />
-            <AuthField
-              ref={passwordRef}
-              label="Senha"
-              icon="lock-closed-outline"
-              placeholder="Digite sua senha"
-              value={password}
-              onChangeText={setPassword}
-              secureToggle
-              autoComplete="password"
-              returnKeyType="go"
-              onSubmitEditing={submit}
-            />
-            <Text style={[authStyles.link, styles.forgot]} onPress={() => setForgotOpen(true)} suppressHighlighting>
-              Esqueceu a senha?
-            </Text>
-          </Appear>
+        <Appear index={1} style={styles.fields}>
+          <SectionTitle>Entrar na conta</SectionTitle>
+          <AuthField
+            label="E-mail"
+            icon="mail-outline"
+            placeholder="Endereço de e-mail"
+            value={email}
+            onChangeText={setEmail}
+            autoCapitalize="none"
+            autoComplete="email"
+            keyboardType="email-address"
+            returnKeyType="next"
+            onSubmitEditing={() => passwordRef.current?.focus()}
+          />
+          <AuthField
+            ref={passwordRef}
+            label="Senha"
+            icon="lock-closed-outline"
+            placeholder="Digite sua senha"
+            value={password}
+            onChangeText={setPassword}
+            secureToggle
+            autoComplete="password"
+            returnKeyType="go"
+            onSubmitEditing={submit}
+          />
+          <Text style={[authStyles.link, styles.forgot]} onPress={() => setForgotOpen(true)} suppressHighlighting>
+            Esqueceu a senha?
+          </Text>
+        </Appear>
 
-          <Appear index={2} style={styles.actions}>
-            {error ? <Text style={authStyles.error}>{error}</Text> : null}
-            <AuthButton title="Entrar" onPress={submit} loading={loading} />
-          </Appear>
+        <Appear index={2} style={styles.actions}>
+          {error ? <Text style={authStyles.error}>{error}</Text> : null}
+          <AuthButton title="Entrar" onPress={submit} loading={loading} />
+        </Appear>
 
-          <Appear index={3}>
-            <AuthFooter text="Não tem uma conta?" action="Criar conta" onPress={() => router.push('/register')} />
-          </Appear>
-        </ScrollView>
-      </KeyboardAvoidingView>
+        <Appear index={3}>
+          <AuthFooter text="Não tem uma conta?" action="Criar conta" onPress={() => router.push('/register')} />
+        </Appear>
+      </KeyboardAwareScrollView>
 
       <GlassModal
         visible={forgotOpen}

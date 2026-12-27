@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -12,6 +11,7 @@ import {
   type ScrollViewProps,
 } from 'react-native';
 import { GestureDetector, GestureHandlerRootView, ScrollView, usePanGesture, type PanGesture } from 'react-native-gesture-handler';
+import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 import Animated, {
@@ -26,6 +26,7 @@ import Animated, {
 import { NoBackgroundBlur, useRootBlurTarget } from './BlurTargets';
 import { FrostBackdrop, FrostGlass } from './FrostGlass';
 import { AppIcon, type AppIconName } from '@/components/AppIcon';
+import { useBottomInset } from '@/lib/insets';
 import { useTheme, useStyles } from '@/theme/ThemeProvider';
 import { fonts, motion, spacing, type as t, type Palette } from '@/theme/tokens';
 
@@ -42,6 +43,12 @@ export interface GlassModalProps {
   actions?: ReactNode;
   /** Mantido por compatibilidade: todos os modais agora são folhas que sobem de baixo. */
   presentation?: 'dialog' | 'sheet';
+  /**
+   * O conteúdo rola dentro da folha quando ela não cabe na tela (ex.: um formulário com o teclado aberto); os
+   * botões de `actions` ficam fixos embaixo, sempre à vista. Desligue quando o conteúdo já tem a própria lista
+   * rolável (`GlassModalScroll`): é ela que encolhe.
+   */
+  scroll?: boolean;
 }
 
 const SHEET_RADIUS = 28;
@@ -79,7 +86,17 @@ export function GlassModalScroll({ onScroll, ...props }: ScrollViewProps) {
  * abas) com borda fina, alça no topo, ícone colorido num círculo e título à esquerda, e o botão de fechar em bloco
  * à direita. Sobe de baixo com mola; arrastar a folha para baixo fecha.
  */
-export function GlassModal({ visible, onClose, title, icon, iconColor = '#4BE38F', description, children, actions }: GlassModalProps) {
+export function GlassModal({
+  visible,
+  onClose,
+  title,
+  icon,
+  iconColor = '#4BE38F',
+  description,
+  children,
+  actions,
+  scroll = true,
+}: GlassModalProps) {
   const styles = useStyles(makeStyles);
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -97,7 +114,10 @@ export function GlassModal({ visible, onClose, title, icon, iconColor = '#4BE38F
     closeRef.current = onClose;
   });
   const close = useMemo(() => () => closeRef.current(), []);
-  const bottomInset = insets.bottom;
+  // Margem da barra de navegação, sem contar o teclado (ele é tratado à parte, em `lift`)
+  const bottomInset = useBottomInset();
+  // Altura do teclado, quadro a quadro (negativa: é quanto ele sobe a partir da base da tela)
+  const { height: keyboard } = useReanimatedKeyboardAnimation();
   // Monta o Modal assim que abrir; a desmontagem espera a animação de saída terminar
   if (visible && !mounted) setMounted(true);
 
@@ -156,58 +176,75 @@ export function GlassModal({ visible, onClose, title, icon, iconColor = '#4BE38F
   const card = useAnimatedStyle(() => ({
     transform: [{ translateY: interpolate(progress.value, [0, 1], [height.value + insets.bottom + 40, 0]) + drag.value }],
   }));
+  // A folha fica sempre logo acima do teclado aberto. No Android, de ponta a ponta, a janela do modal não encolhe
+  // quando o teclado abre: sem isto, ele cobria os campos da folha.
+  const restBottom = Math.max(bottomInset, SIDE) + SIDE;
+  const lift = useAnimatedStyle(() => ({ paddingBottom: Math.max(restBottom, Math.abs(keyboard.value) + SIDE) }));
 
   return (
     <Modal visible={mounted} transparent animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
       <GestureHandlerRootView style={styles.flex}>
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
-          {/* Véu: a tela de trás desfocada em manchas de cor e um pouco escurecida; tocar nele fecha */}
-          <Animated.View style={[StyleSheet.absoluteFill, scrim]}>
-            <FrostBackdrop target={rootBlur ?? null} />
-            <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Fechar">
-              <View
-                style={[
-                  StyleSheet.absoluteFill,
-                  { backgroundColor: Platform.OS === 'ios' || rootBlur ? colors.scrimSoft : colors.scrim },
-                ]}
-              />
-            </Pressable>
-          </Animated.View>
-          <View style={[styles.flex, styles.wrap, { paddingBottom: Math.max(insets.bottom, SIDE) + SIDE }]} pointerEvents="box-none">
-            <GestureDetector gesture={pan}>
-              <Animated.View style={[styles.sheet, card]} onLayout={(e) => height.set(e.nativeEvent.layout.height)}>
-                {/* O mesmo vidro da barra de abas: fosco e translúcido, com a tela de trás desfocada */}
-                <FrostGlass radius={SHEET_RADIUS} target={rootBlur ?? null} />
-                <View style={styles.grabber} />
-                <View style={styles.header}>
-                  {icon ? (
-                    <View style={[styles.icon, { backgroundColor: `${iconColor}22` }]}>
-                      <AppIcon name={icon} size={19} color={iconColor} />
-                    </View>
-                  ) : null}
-                  <View style={styles.flex}>
-                    {title ? (
-                      <Text style={[styles.title, { color: colors.text }]} accessibilityRole="header">
-                        {title}
-                      </Text>
-                    ) : null}
+        {/* Véu: a tela de trás desfocada em manchas de cor e um pouco escurecida; tocar nele fecha */}
+        <Animated.View style={[StyleSheet.absoluteFill, scrim]}>
+          <FrostBackdrop target={rootBlur ?? null} />
+          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Fechar">
+            <View
+              style={[
+                StyleSheet.absoluteFill,
+                { backgroundColor: Platform.OS === 'ios' || rootBlur ? colors.scrimSoft : colors.scrim },
+              ]}
+            />
+          </Pressable>
+        </Animated.View>
+        {/* Embaixo, a folha; em cima, a margem da barra de status: com o teclado aberto, uma folha alta encolhe
+            (o conteúdo rolável dela rola) em vez de passar do topo da tela */}
+        <Animated.View style={[styles.flex, styles.wrap, { paddingTop: insets.top + SIDE }, lift]} pointerEvents="box-none">
+          <GestureDetector gesture={pan}>
+            <Animated.View style={[styles.sheet, card]} onLayout={(e) => height.set(e.nativeEvent.layout.height)}>
+              {/* O mesmo vidro da barra de abas: fosco e translúcido, com a tela de trás desfocada */}
+              <FrostGlass radius={SHEET_RADIUS} target={rootBlur ?? null} />
+              <View style={styles.grabber} />
+              <View style={styles.header}>
+                {icon ? (
+                  <View style={[styles.icon, { backgroundColor: `${iconColor}22` }]}>
+                    <AppIcon name={icon} size={19} color={iconColor} />
                   </View>
-                  <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Fechar" style={styles.close}>
-                    <AppIcon name="close" size={19} color={colors.ink(0.85)} />
-                  </Pressable>
+                ) : null}
+                <View style={styles.flex}>
+                  {title ? (
+                    <Text style={[styles.title, { color: colors.text }]} accessibilityRole="header">
+                      {title}
+                    </Text>
+                  ) : null}
                 </View>
-                <View style={styles.body}>
-                  {description ? <Text style={[t.body, styles.desc]}>{description}</Text> : null}
-                  {/* Os botões aqui ficam sobre o vidro do modal: não desfocam o fundo do app, só o tingido translúcido */}
-                  <NoBackgroundBlur>
-                    <ScrollLink.Provider value={link}>{children}</ScrollLink.Provider>
-                    {actions ? <View style={styles.actions}>{actions}</View> : null}
-                  </NoBackgroundBlur>
-                </View>
-              </Animated.View>
-            </GestureDetector>
-          </View>
-        </KeyboardAvoidingView>
+                <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Fechar" style={styles.close}>
+                  <AppIcon name="close" size={19} color={colors.ink(0.85)} />
+                </Pressable>
+              </View>
+              <View style={styles.body}>
+                {description ? <Text style={[t.body, styles.desc]}>{description}</Text> : null}
+                {/* Os botões aqui ficam sobre o vidro do modal: não desfocam o fundo do app, só o tingido translúcido */}
+                <NoBackgroundBlur>
+                  <ScrollLink.Provider value={link}>
+                    {scroll && children ? (
+                      <GlassModalScroll
+                        style={styles.content}
+                        contentContainerStyle={styles.contentInner}
+                        keyboardShouldPersistTaps="handled"
+                        showsVerticalScrollIndicator={false}
+                      >
+                        {children}
+                      </GlassModalScroll>
+                    ) : (
+                      children
+                    )}
+                  </ScrollLink.Provider>
+                  {actions ? <View style={styles.actions}>{actions}</View> : null}
+                </NoBackgroundBlur>
+              </View>
+            </Animated.View>
+          </GestureDetector>
+        </Animated.View>
       </GestureHandlerRootView>
     </Modal>
   );
@@ -218,6 +255,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   wrap: { justifyContent: 'flex-end', paddingHorizontal: SIDE },
   sheet: {
     width: '100%',
+    maxHeight: '100%',
     borderRadius: SHEET_RADIUS,
     borderCurve: 'continuous',
     paddingBottom: spacing.xl,
@@ -246,7 +284,10 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.ink(0.14),
   },
-  body: { paddingHorizontal: spacing.lg, paddingTop: spacing.md, gap: spacing.md },
+  body: { flexShrink: 1, paddingHorizontal: spacing.lg, paddingTop: spacing.md, gap: spacing.md },
   desc: { marginTop: -4, color: colors.ink(0.65), fontSize: 13, lineHeight: 19 },
+  // Do tamanho do conteúdo; com pouco espaço (teclado aberto), encolhe e rola
+  content: { flexGrow: 0, flexShrink: 1 },
+  contentInner: { gap: spacing.md },
   actions: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.sm },
 });
