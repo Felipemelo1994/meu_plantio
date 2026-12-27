@@ -16,6 +16,15 @@ export type Scope = { kind: 'all' } | { kind: 'region'; regionId: string } | { k
 export const isGeneral = (u: AuthUser) => u.role === 'COORDENADOR_GERAL';
 export const isCoordinator = (u: AuthUser) => u.role === 'COORDENADOR_GERAL' || u.role === 'COORDENADOR_REGIONAL';
 
+/**
+ * Núcleo do próprio usuário, para o que só existe dentro de um núcleo (cadastrar plantas, período de adubamento).
+ * Só o Coordenador Geral pode estar sem núcleo: ele escolhe um no perfil.
+ */
+export function ownNucleo(u: AuthUser): string {
+  if (!u.nucleoId) throw new HttpError(400, 'Escolha o seu núcleo no perfil para fazer isso');
+  return u.nucleoId;
+}
+
 /** Região do núcleo do usuário (o token só guarda o núcleo, e a região pode mudar). */
 export async function regionOfNucleo(nucleoId: string) {
   const row = await db.query.nucleos.findFirst({ where: eq(nucleos.id, nucleoId), columns: { regionId: true } });
@@ -25,8 +34,8 @@ export async function regionOfNucleo(nucleoId: string) {
 
 export async function scopeOf(u: AuthUser): Promise<Scope> {
   if (isGeneral(u)) return { kind: 'all' };
-  if (u.role === 'COORDENADOR_REGIONAL') return { kind: 'region', regionId: await regionOfNucleo(u.nucleoId) };
-  return { kind: 'nucleo', nucleoId: u.nucleoId };
+  if (u.role === 'COORDENADOR_REGIONAL') return { kind: 'region', regionId: await regionOfNucleo(ownNucleo(u)) };
+  return { kind: 'nucleo', nucleoId: ownNucleo(u) };
 }
 
 /** Ids dos núcleos visíveis no escopo (`null` = todos). */

@@ -29,6 +29,13 @@
       "when": 1797564708823,
       "tag": "0003_plantios",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798396784705,
+      "tag": "0004_sync",
+      "breakpoints": true
     }
   ]
 }

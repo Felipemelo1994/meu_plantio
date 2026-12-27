@@ -12,6 +12,7 @@
     "db:migrate": "tsx src/db/migrate.ts",
     "db:migrate:prod": "node dist/db/migrate.js",
     "seed": "tsx src/db/seed.ts",
+    "seed:demo": "tsx src/db/seedDemo.ts",
     "seed:prod": "node dist/db/seed.js",
     "test": "node --import tsx --test test/*.test.ts"
   },

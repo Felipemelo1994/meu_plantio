@@ -10,7 +10,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Conn = typeof db | Tx;
 
 export interface PlantioInput {
-  /** Sem id = plantio novo. */
+  /** Sem id, ou com um id que ainda não existe (gerado no celular), = plantio novo. */
   id?: string;
   name: string;
   area: Ring;
@@ -41,28 +41,29 @@ export async function reassignPlants(nucleoId: string, conn: Conn) {
 }
 
 /**
- * Deixa os plantios do núcleo iguais à lista: atualiza os que vieram com id, cria os novos e remove os que
- * ficaram de fora (as plantas deles passam para outro plantio que contenha o local, ou ficam sem plantio).
+ * Deixa os plantios do núcleo iguais à lista: atualiza os que já existem, cria os novos (sem id, ou com o id gerado
+ * no celular) e remove os que ficaram de fora (as plantas deles passam para outro plantio que contenha o local, ou
+ * ficam sem plantio).
  */
 export async function syncPlantios(nucleoId: string, list: PlantioInput[], tx: Tx) {
   const names = list.map((p) => p.name.toLocaleLowerCase('pt-BR'));
   const repeated = names.find((n, i) => names.indexOf(n) !== i);
   if (repeated) throw new HttpError(400, `Há dois plantios com o nome ${list[names.indexOf(repeated)].name}`);
 
-  const keep = list.filter((p) => p.id).map((p) => p.id!);
-  if (keep.length) {
-    const own = await tx
-      .select({ id: plantios.id })
-      .from(plantios)
-      .where(and(eq(plantios.nucleoId, nucleoId), inArray(plantios.id, keep)));
-    if (own.length !== new Set(keep).size) throw new HttpError(400, 'Plantio inválido');
-  }
+  const ids = list.filter((p) => p.id).map((p) => p.id!);
+  if (new Set(ids).size !== ids.length) throw new HttpError(400, 'Plantio inválido');
+  // Um id que já existe precisa ser deste núcleo (não dá para puxar o plantio de outro)
+  const existing = ids.length
+    ? await tx.select({ id: plantios.id, nucleoId: plantios.nucleoId }).from(plantios).where(inArray(plantios.id, ids))
+    : [];
+  if (existing.some((p) => p.nucleoId !== nucleoId)) throw new HttpError(400, 'Plantio inválido');
+  const own = new Set(existing.map((p) => p.id));
   await tx
     .delete(plantios)
-    .where(keep.length ? and(eq(plantios.nucleoId, nucleoId), notInArray(plantios.id, keep)) : eq(plantios.nucleoId, nucleoId));
+    .where(ids.length ? and(eq(plantios.nucleoId, nucleoId), notInArray(plantios.id, ids)) : eq(plantios.nucleoId, nucleoId));
   for (const p of list) {
-    if (p.id) await tx.update(plantios).set({ name: p.name, area: p.area }).where(eq(plantios.id, p.id));
-    else await tx.insert(plantios).values({ nucleoId, name: p.name, area: p.area });
+    if (p.id && own.has(p.id)) await tx.update(plantios).set({ name: p.name, area: p.area }).where(eq(plantios.id, p.id));
+    else await tx.insert(plantios).values({ ...(p.id ? { id: p.id } : {}), nucleoId, name: p.name, area: p.area });
   }
   await reassignPlants(nucleoId, tx);
 }

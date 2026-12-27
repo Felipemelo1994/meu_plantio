@@ -102,7 +102,7 @@ function ScopePicker({ current, view }: { current: Nucleo | null | undefined; vi
     };
   }, [open]);
 
-  const allLabel = isGeneral ? 'Todos os núcleos' : `Toda a ${user?.nucleo.region.label ?? 'região'}`;
+  const allLabel = isGeneral ? 'Todos os núcleos' : `Toda a ${user?.nucleo?.region.label ?? 'região'}`;
   const name = current === undefined ? 'Carregando…' : current ? current.name : allLabel;
   const content = (
     <>
@@ -125,7 +125,7 @@ function ScopePicker({ current, view }: { current: Nucleo | null | undefined; vi
   }
 
   // O Regional só vê os núcleos da própria região; o Geral vê todos, agrupados por região
-  const visible = (nucleos.data ?? []).filter((n) => isGeneral || n.region?.id === user?.nucleo.region.id);
+  const visible = (nucleos.data ?? []).filter((n) => isGeneral || n.region?.id === user?.nucleo?.region.id);
   const groups: { label: string | null; items: { id: string | null; name: string }[] }[] = [
     { label: null, items: [{ id: null, name: allLabel }] },
   ];

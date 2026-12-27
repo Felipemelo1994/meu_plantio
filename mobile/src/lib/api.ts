@@ -4,8 +4,8 @@ import { localApi, setSession, setUnauthorizedHandler } from './local/service';
 export type { MapArea, Ring };
 
 /**
- * Dados do app: tudo fica no armazenamento interno do celular (SQLite em ./local), sem servidor.
- * As funções e os tipos são os mesmos de quando o app falava com a API, então as telas não mudaram.
+ * Dados do app: as telas leem e gravam no armazenamento interno do celular (SQLite em ./local), que funciona sem
+ * internet; o que muda vai para a fila e sync.ts envia ao servidor. As funções e os tipos são os da API.
  */
 export { ApiError } from './local/errors';
 export type { ScopeSel } from './local/service';
@@ -70,8 +70,9 @@ export interface User {
   role: Role;
   avatarUrl: string | null;
   theme: 'CLARO' | 'ESCURO';
-  nucleoId: string;
-  nucleo: Nucleo & { region?: Region };
+  /** Só o Coordenador Geral pode estar sem núcleo (ele escolhe um no perfil para cadastrar plantas). */
+  nucleoId: string | null;
+  nucleo: (Nucleo & { region?: Region }) | null;
 }
 
 /** Estatísticas do perfil (plantas que o usuário plantou e adubou, e a atividade das últimas 8 semanas). */
@@ -191,7 +192,7 @@ export const roleLabel: Record<Role, string> = {
   MONITOR: 'Monitor',
 };
 
-/** Sessão: o "token" é o id do usuário logado, guardado no SecureStore pelo AuthProvider. */
+/** Sessão: o "token" é o id do usuário logado, guardado no SecureStore (ver session.ts). */
 export function setAuthToken(token: string | null) {
   setSession(token);
 }

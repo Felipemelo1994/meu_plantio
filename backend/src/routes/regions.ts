@@ -5,7 +5,7 @@ import { db, schema } from '../db';
 import { HttpError, notFound } from '../lib/errors';
 import { ringSchema } from '../lib/geo';
 import { plantiosOf, syncPlantios } from '../lib/plantios';
-import { canSeeNucleo, isCoordinator, isGeneral, regionLabel, regionOfNucleo, scopeOf, UFS } from '../lib/scope';
+import { canSeeNucleo, isCoordinator, isGeneral, ownNucleo, regionLabel, regionOfNucleo, scopeOf, UFS } from '../lib/scope';
 import { currentUser, requireAuth, requireRole, type AuthUser } from '../middleware/auth';
 
 const { regions, nucleos, users, plants, plantios } = schema;
@@ -99,8 +99,11 @@ regionsRouter.get('/', async (req, res) => {
   );
 });
 
+/** Id gerado no celular: o app cria sem internet e envia depois com o mesmo id. */
+const clientId = z.object({ id: z.string().uuid().optional() });
+
 regionsRouter.post('/', requireRole('COORDENADOR_GERAL'), async (req, res) => {
-  const data = regionSchema.parse(req.body);
+  const data = regionSchema.merge(clientId).parse(req.body);
   const [created] = await db
     .insert(regions)
     .values(data)
@@ -146,7 +149,7 @@ nucleosRouter.get('/', async (_req, res) => {
 async function assertCanManageRegion(me: AuthUser, regionId: string) {
   if (!isCoordinator(me)) throw new HttpError(403, 'Você não tem permissão para esta ação');
   if (isGeneral(me)) return;
-  if ((await regionOfNucleo(me.nucleoId)) !== regionId) throw new HttpError(403, 'Você só pode gerenciar núcleos da sua região');
+  if ((await regionOfNucleo(ownNucleo(me))) !== regionId) throw new HttpError(403, 'Você só pode gerenciar núcleos da sua região');
 }
 
 async function loadNucleo(id: string) {
@@ -166,7 +169,7 @@ const nucleoOut = async (n: Awaited<ReturnType<typeof loadNucleo>>) => ({
 
 nucleosRouter.post('/', requireAuth, async (req, res) => {
   const me = currentUser(req);
-  const { plantios: plantioList, ...data } = nucleoSchema.parse(req.body);
+  const { plantios: plantioList, ...data } = nucleoSchema.merge(clientId).parse(req.body);
   if (!(await db.query.regions.findFirst({ where: eq(regions.id, data.regionId) }))) throw new HttpError(400, 'Região inválida');
   await assertCanManageRegion(me, data.regionId);
   if (!data.area) throw new HttpError(400, 'Desenhe a área do núcleo no mapa');

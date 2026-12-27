@@ -16,6 +16,10 @@ import UilCheckCircle from '@iconscout/react-native-unicons/icons/uil-check-circ
 import UilCircle from '@iconscout/react-native-unicons/icons/uil-circle';
 import UilCompass from '@iconscout/react-native-unicons/icons/uil-compass';
 import UilClock from '@iconscout/react-native-unicons/icons/uil-clock';
+import UilCloudCheck from '@iconscout/react-native-unicons/icons/uil-cloud-check';
+import UilCloudExclamation from '@iconscout/react-native-unicons/icons/uil-cloud-exclamation';
+import UilCloudSlash from '@iconscout/react-native-unicons/icons/uil-cloud-slash';
+import UilCloudUpload from '@iconscout/react-native-unicons/icons/uil-cloud-upload';
 import UilCornerUpLeft from '@iconscout/react-native-unicons/icons/uil-corner-up-left';
 import UilCrosshair from '@iconscout/react-native-unicons/icons/uil-crosshair';
 import UilEdit from '@iconscout/react-native-unicons/icons/uil-edit';
@@ -50,6 +54,7 @@ import UilSearch from '@iconscout/react-native-unicons/icons/uil-search';
 import UilSetting from '@iconscout/react-native-unicons/icons/uil-setting';
 import UilSignalAlt3 from '@iconscout/react-native-unicons/icons/uil-signal-alt-3';
 import UilSignout from '@iconscout/react-native-unicons/icons/uil-signout';
+import UilSync from '@iconscout/react-native-unicons/icons/uil-sync';
 import UilTimes from '@iconscout/react-native-unicons/icons/uil-times';
 import UilTimesCircle from '@iconscout/react-native-unicons/icons/uil-times-circle';
 import UilTrashAlt from '@iconscout/react-native-unicons/icons/uil-trash-alt';
@@ -100,6 +105,10 @@ const ICONS = {
   'chevron-down': UilAngleDown,
   'chevron-forward': UilAngleRight,
   close: UilTimes,
+  'cloud-check': UilCloudCheck,
+  'cloud-exclamation': UilCloudExclamation,
+  'cloud-slash': UilCloudSlash,
+  'cloud-upload': UilCloudUpload,
   'close-circle': UilTimesCircle,
   'close-circle-outline': UilTimesCircle,
   'create-outline': UilEdit,
@@ -152,6 +161,7 @@ const ICONS = {
   'settings-outline': UilSetting,
   shapes: UilPolygon,
   'shapes-outline': UilPolygon,
+  sync: UilSync,
   time: UilClock,
   trash: UilTrashAlt,
   'trash-outline': UilTrashAlt,

@@ -5,7 +5,7 @@ import { and, asc, count, desc, eq, ilike, inArray, or, type SQL } from 'drizzle
 import { db, schema } from '../db';
 import { HttpError, notFound } from '../lib/errors';
 import { computeStatus } from '../lib/fertilization';
-import { isGeneral, regionOfNucleo, visibleNucleoIds } from '../lib/scope';
+import { isGeneral, ownNucleo, regionOfNucleo, visibleNucleoIds } from '../lib/scope';
 import { currentUser, requireAuth, requireRole, type AuthUser } from '../middleware/auth';
 import { publicRegion } from './regions';
 
@@ -18,9 +18,10 @@ type UserRow = typeof users.$inferSelect;
 type NucleoRow = typeof nucleos.$inferSelect;
 type RegionRow = typeof regions.$inferSelect;
 
-export function publicUser(u: UserRow & { nucleo: NucleoRow & { region: RegionRow } }) {
-  const { passwordHash: _omit, ...rest } = u;
-  return { ...rest, nucleo: { id: u.nucleo.id, name: u.nucleo.name, region: publicRegion(u.nucleo.region) } };
+/** Usuário sem a senha. `nucleo` é nulo para o Coordenador Geral sem núcleo. */
+export function publicUser(u: UserRow & { nucleo: (NucleoRow & { region: RegionRow }) | null }) {
+  const { passwordHash: _omit, syncSeq: _seq, ...rest } = u;
+  return { ...rest, nucleo: u.nucleo ? { id: u.nucleo.id, name: u.nucleo.name, region: publicRegion(u.nucleo.region) } : null };
 }
 
 export async function findUser(where: SQL) {
@@ -33,24 +34,31 @@ const roleSchema = z.enum(['COORDENADOR_GERAL', 'COORDENADOR_REGIONAL', 'MONITOR
  * O Coordenador Regional só gerencia pessoas de núcleos da própria região e não cria Coordenador Geral;
  * o Geral gerencia todos.
  */
-async function assertCanManage(me: AuthUser, target: { nucleoId?: string; role?: string }) {
+async function assertCanManage(me: AuthUser, target: { nucleoId?: string | null; role?: string }) {
   if (isGeneral(me)) return;
   if (target.role === 'COORDENADOR_GERAL') throw new HttpError(403, 'Só o Coordenador Geral define esse cargo');
-  if (target.nucleoId && (await regionOfNucleo(target.nucleoId).catch(() => null)) !== (await regionOfNucleo(me.nucleoId))) {
+  if (target.nucleoId && (await regionOfNucleo(target.nucleoId).catch(() => null)) !== (await regionOfNucleo(ownNucleo(me)))) {
     throw new HttpError(403, 'Você só pode gerenciar pessoas da sua região');
   }
 }
 
-const createSchema = z.object({
+const userFields = z.object({
   name: z.string().trim().min(2, 'Informe o nome'),
   email: z.string().trim().toLowerCase().email('E-mail inválido'),
   role: roleSchema,
-  nucleoId: z.string().uuid('Selecione um núcleo'),
+  /** Só o Coordenador Geral pode ficar sem núcleo. */
+  nucleoId: z.string().uuid('Selecione um núcleo').nullable(),
   password: z.string().min(6, 'A senha precisa ter pelo menos 6 caracteres'),
   avatarUrl: z.string().url().nullable().optional(),
 });
 
-const updateSchema = createSchema.partial();
+/** Monitor e Coordenador Regional precisam de núcleo; o Geral pode ficar sem. */
+function assertHasNucleo(role: string, nucleoId: string | null | undefined) {
+  if (role !== 'COORDENADOR_GERAL' && !nucleoId) throw new HttpError(400, 'Selecione um núcleo');
+}
+
+const createSchema = userFields.extend({ nucleoId: userFields.shape.nucleoId.optional() });
+const updateSchema = userFields.partial();
 
 /** "Gerenciar Usuários": lista com busca por nome, cargo e núcleo (o Geral vê todos; os demais, a própria região). */
 usersRouter.get('/', async (req, res) => {
@@ -58,7 +66,7 @@ usersRouter.get('/', async (req, res) => {
   const q = String(req.query.q ?? '').trim();
   let where: SQL | undefined;
   if (!isGeneral(me)) {
-    const ids = await visibleNucleoIds({ kind: 'region', regionId: await regionOfNucleo(me.nucleoId) });
+    const ids = await visibleNucleoIds({ kind: 'region', regionId: await regionOfNucleo(ownNucleo(me)) });
     where = inArray(users.nucleoId, ids ?? []);
   }
   if (q) {
@@ -106,10 +114,12 @@ usersRouter.get('/:id/stats', async (req, res) => {
     .select({ plantId: fertilizations.plantId, date: fertilizations.date })
     .from(fertilizations)
     .where(eq(fertilizations.registeredById, id));
-  const [{ value: nucleoPlants }] = await db
-    .select({ value: count() })
-    .from(plants)
-    .where(and(eq(plants.nucleoId, user.nucleoId), eq(plants.status, 'ATIVA')));
+  const [{ value: nucleoPlants }] = user.nucleoId
+    ? await db
+        .select({ value: count() })
+        .from(plants)
+        .where(and(eq(plants.nucleoId, user.nucleoId), eq(plants.status, 'ATIVA')))
+    : [{ value: 0 }];
 
   const active = mine.filter((p) => p.status === 'ATIVA');
   const upToDate = active.filter(
@@ -162,6 +172,7 @@ usersRouter.get('/:id/stats', async (req, res) => {
 
 usersRouter.post('/', requireRole('COORDENADOR_GERAL', 'COORDENADOR_REGIONAL'), async (req, res) => {
   const { password, ...data } = createSchema.parse(req.body);
+  assertHasNucleo(data.role, data.nucleoId);
   await assertCanManage(currentUser(req), data);
   const [created] = await db
     .insert(users)
@@ -187,6 +198,7 @@ usersRouter.patch('/:id', async (req, res) => {
     if (!isSelf) await assertCanManage(me, target);
     // Mudar o cargo ou o núcleo também precisa caber na permissão (ex.: Regional não promove a Geral)
     await assertCanManage(me, { nucleoId: data.nucleoId, role: data.role === target.role ? undefined : data.role });
+    assertHasNucleo(data.role ?? target.role, data.nucleoId !== undefined ? data.nucleoId : target.nucleoId);
   }
   const patch = { ...data, ...(password ? { passwordHash: await bcrypt.hash(password, 10) } : {}) };
   if (Object.keys(patch).length) {

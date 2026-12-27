@@ -1,4 +1,3 @@
-import bcrypt from 'bcryptjs';
 import * as Crypto from 'expo-crypto';
 import { File } from 'expo-file-system';
 import type {
@@ -18,12 +17,19 @@ import type {
   UserStats,
 } from '../api';
 import { insideRing } from '../geo';
-import { getDb, photosDir } from './db';
+import { OfflineError, request, setRemoteToken } from '../remote';
+import { session } from '../session';
+import { getDb, getMeta, photosDir, resetLocalData, setMeta } from './db';
 import { ApiError, friendlySqlError, notFound } from './errors';
+import { enqueue, exclusive, notifyLocalChange } from './outbox';
+import { toLocalPhoto, toServerPhoto } from './photos';
 
 /**
- * Tudo o que o servidor fazia, agora no próprio celular: as mesmas regras de permissão (Coordenador Geral,
- * Regional e Monitor), validações e cálculos de adubamento e estatísticas, gravando no SQLite local.
+ * O app funciona sem internet: lê e grava no SQLite do celular, com as mesmas regras do servidor (permissões do
+ * Coordenador Geral, Regional e Monitor, validações, adubamento e estatísticas). Cada alteração também entra na
+ * fila de envio (outbox.ts), com o mesmo pedido que a API entende; sync.ts envia quando há internet.
+ *
+ * Entrar, criar conta e gerenciar pessoas (senha, e-mail único) acontecem direto no servidor e exigem internet.
  */
 
 /* ---------- Sessão ---------- */
@@ -37,13 +43,14 @@ export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
 }
 
-type Me = { id: string; role: Role; nucleoId: string };
+/** Usuário logado. Só o Coordenador Geral pode estar sem núcleo. */
+type Me = { id: string; role: Role; nucleoId: string | null };
 
 /** Usuário logado, lido do banco a cada chamada (mudanças de cargo valem na hora). */
 async function current(): Promise<Me> {
   const db = await getDb();
   const row = sessionUserId
-    ? await db.getFirstAsync<{ id: string; role: Role; nucleo_id: string }>(
+    ? await db.getFirstAsync<{ id: string; role: Role; nucleo_id: string | null }>(
         'SELECT id, role, nucleo_id FROM users WHERE id = ?',
         sessionUserId,
       )
@@ -57,6 +64,12 @@ async function current(): Promise<Me> {
 
 const isGeneral = (u: Me) => u.role === 'COORDENADOR_GERAL';
 const isCoordinator = (u: Me) => u.role === 'COORDENADOR_GERAL' || u.role === 'COORDENADOR_REGIONAL';
+
+/** Núcleo do próprio usuário, para o que só existe dentro de um núcleo (o Geral sem núcleo escolhe um no perfil). */
+function ownNucleo(u: Me): string {
+  if (!u.nucleoId) throw new ApiError(400, 'Escolha o seu núcleo no perfil para fazer isso');
+  return u.nucleoId;
+}
 
 function requireRole(me: Me, ...roles: Role[]) {
   if (!roles.includes(me.role)) throw new ApiError(403, 'Você não tem permissão para esta ação');
@@ -155,8 +168,8 @@ function coord(v: unknown, limit: number) {
   return n;
 }
 
-/* ---------- Senhas ---------- */
-/** Senhas novas: SHA-256 com sal aleatório ("sha256$sal$hash"). As copiadas do servidor vêm em bcrypt. */
+/* ---------- Senha do login sem internet ---------- */
+/** SHA-256 com sal aleatório ("sha256$sal$hash"), guardado só para o último usuário que entrou neste celular. */
 async function hashPassword(pw: string) {
   const salt = Array.from(Crypto.getRandomBytes(16), (b) => b.toString(16).padStart(2, '0')).join('');
   const digest = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, salt + pw);
@@ -164,11 +177,9 @@ async function hashPassword(pw: string) {
 }
 
 async function checkPassword(pw: string, stored: string) {
-  if (stored.startsWith('sha256$')) {
-    const [, salt, digest] = stored.split('$');
-    return (await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, salt + pw)) === digest;
-  }
-  return bcrypt.compare(pw, stored);
+  const [kind, salt, digest] = stored.split('$');
+  if (kind !== 'sha256') return false;
+  return (await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, salt + pw)) === digest;
 }
 
 const now = () => new Date().toISOString();
@@ -209,11 +220,11 @@ type UserRow = {
   id: string;
   name: string;
   email: string;
-  password_hash: string;
   role: Role;
   avatar_url: string | null;
   theme: 'CLARO' | 'ESCURO';
-  nucleo_id: string;
+  /** Nulo só para o Coordenador Geral sem núcleo. */
+  nucleo_id: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -261,7 +272,7 @@ async function regionOfNucleo(nucleoId: string) {
 }
 
 async function publicUser(u: UserRow): Promise<User> {
-  const n = await nucleoById(u.nucleo_id);
+  const n = u.nucleo_id ? await nucleoById(u.nucleo_id) : null;
   const r = n ? await regionById(n.region_id) : null;
   return {
     id: u.id,
@@ -271,13 +282,58 @@ async function publicUser(u: UserRow): Promise<User> {
     avatarUrl: u.avatar_url,
     theme: u.theme,
     nucleoId: u.nucleo_id,
-    nucleo: { id: u.nucleo_id, name: n?.name ?? '', region: r ? publicRegion(r) : undefined },
+    nucleo: u.nucleo_id ? { id: u.nucleo_id, name: n?.name ?? '', region: r ? publicRegion(r) : undefined } : null,
   };
 }
 
 async function userRow(id: string) {
   const db = await getDb();
   return db.getFirstAsync<UserRow>('SELECT * FROM users WHERE id = ?', id);
+}
+
+/** Usuário como a API devolve (login, cadastro e as rotas de /users). */
+type ServerUser = {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  avatarUrl: string | null;
+  theme: 'CLARO' | 'ESCURO';
+  nucleoId: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+/** Grava no celular a pessoa que veio do servidor (a foto enviada daqui continua sendo o arquivo local). */
+async function saveServerUser(u: ServerUser) {
+  const db = await getDb();
+  const at = now();
+  await db.runAsync(
+    `INSERT INTO users (id, name, email, role, avatar_url, theme, nucleo_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET name = excluded.name, email = excluded.email, role = excluded.role,
+       avatar_url = excluded.avatar_url, theme = excluded.theme, nucleo_id = excluded.nucleo_id, updated_at = excluded.updated_at`,
+    u.id,
+    u.name,
+    u.email,
+    u.role,
+    await toLocalPhoto(u.avatarUrl, db),
+    u.theme,
+    u.nucleoId,
+    u.createdAt ?? at,
+    u.updatedAt ?? at,
+  );
+  return (await userRow(u.id))!;
+}
+
+/** Erro de "sem internet" para o que só acontece no servidor. */
+async function online<T>(what: string, fn: () => Promise<T>) {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof OfflineError) throw new ApiError(503, `Sem conexão com o servidor: conecte-se à internet para ${what}`);
+    throw e;
+  }
 }
 
 /** Plantas com núcleo, monitor e adubamentos (mais recente primeiro), já com o status de adubamento. */
@@ -367,8 +423,10 @@ interface Scope {
  */
 async function resolveScope(u: Me, sel?: ScopeSel | null): Promise<Scope> {
   const db = await getDb();
-  const ownRegion = isGeneral(u) ? null : await regionOfNucleo(u.nucleoId);
-  let want: ScopeSel = sel && isCoordinator(u) ? sel : { kind: 'nucleo', id: u.nucleoId };
+  const ownRegion = isGeneral(u) ? null : await regionOfNucleo(ownNucleo(u));
+  // Sem escolha: o próprio núcleo (o Geral sem núcleo vê todas as regiões)
+  const fallback: ScopeSel = u.nucleoId ? { kind: 'nucleo', id: u.nucleoId } : { kind: 'all' };
+  let want: ScopeSel = sel && isCoordinator(u) ? sel : fallback;
   if (ownRegion && want.kind === 'all') want = { kind: 'region', id: ownRegion };
 
   if (want.kind === 'nucleo') {
@@ -400,7 +458,7 @@ async function canSeeNucleo(u: Me, nucleoId: string) {
   if (isGeneral(u)) return true;
   if (u.role === 'MONITOR') return nucleoId === u.nucleoId;
   const n = await nucleoById(nucleoId);
-  return !!n && n.region_id === (await regionOfNucleo(u.nucleoId));
+  return !!n && n.region_id === (await regionOfNucleo(ownNucleo(u)));
 }
 
 /** Apaga uma foto do armazenamento interno (só as do próprio app). */
@@ -414,42 +472,93 @@ function removePhoto(url: string | null | undefined) {
   }
 }
 
-/* ---------- Autenticação ---------- */
-async function login(rawEmail: string, pw: string) {
-  const db = await getDb();
-  const mail = email(rawEmail);
-  if (!pw) throw bad('Informe a senha');
-  const u = await db.getFirstAsync<UserRow>('SELECT * FROM users WHERE email = ?', mail);
-  if (!u || !(await checkPassword(pw, u.password_hash))) throw new ApiError(401, 'E-mail ou senha incorretos');
-  // Senha copiada do servidor (bcrypt, lenta no celular): troca pelo formato local no primeiro login
-  if (!u.password_hash.startsWith('sha256$')) {
-    await db.runAsync('UPDATE users SET password_hash = ? WHERE id = ?', await hashPassword(pw), u.id);
-  }
-  return { token: u.id, user: await publicUser(u) };
+/* ---------- Autenticação (no servidor; sem internet, só o último usuário deste celular) ---------- */
+
+/**
+ * Senha de quem entrou sem internet, guardada só na memória: quando a conexão volta, o app entra no servidor
+ * sozinho para enviar a fila (ver `renewSession`). Some ao fechar o app.
+ */
+let offlinePassword: { email: string; password: string } | null = null;
+
+const LOGIN_TIMEOUT_MS = 8000;
+
+/** Começa a sessão com a resposta do servidor. Outra conta neste celular: apaga a cópia local da anterior. */
+async function startServerSession(res: { token: string; user: ServerUser }, mail: string, pw: string) {
+  const owner = await getMeta('owner');
+  if (owner && owner !== res.user.id) await resetLocalData();
+  await exclusive(() => saveServerUser(res.user));
+  await setMeta('owner', res.user.id);
+  setRemoteToken(res.token);
+  await session.save(res.user.id, res.token);
+  await session.saveOffline({ userId: res.user.id, email: mail, hash: await hashPassword(pw) });
+  offlinePassword = null;
+  return { token: res.user.id, user: await publicUser((await userRow(res.user.id))!) };
 }
 
+async function login(rawEmail: string, pw: string) {
+  const mail = email(rawEmail);
+  if (!pw) throw bad('Informe a senha');
+  try {
+    // Espera pouco: sem resposta, entra com a cópia do celular (servidor fora do ar não pode segurar a tela de login)
+    const res = await request<{ token: string; user: ServerUser }>('POST', '/auth/login', {
+      body: { email: mail, password: pw },
+      timeoutMs: LOGIN_TIMEOUT_MS,
+    });
+    return await startServerSession(res, mail, pw);
+  } catch (e) {
+    if (!(e instanceof OfflineError)) throw e;
+    // Sem internet: confere a senha guardada do último usuário que entrou neste celular
+    const saved = await session.offline();
+    const row = saved && saved.email === mail && (await checkPassword(pw, saved.hash)) ? await userRow(saved.userId) : null;
+    if (!row) {
+      throw new ApiError(
+        503,
+        'Sem conexão com o servidor. Sem internet, só entra a conta que entrou por último neste celular, com a mesma senha.',
+      );
+    }
+    offlinePassword = { email: mail, password: pw };
+    await session.save(row.id, (await session.jwt()) ?? '');
+    return { token: row.id, user: await publicUser(row) };
+  }
+}
+
+/**
+ * Sessão no servidor vencida ou ausente (entrou sem internet): entra de novo com a senha da memória, se houver.
+ * Devolve o token novo, ou null se a pessoa precisa entrar de novo.
+ */
+export async function renewSession() {
+  if (!offlinePassword) return null;
+  const res = await request<{ token: string; user: ServerUser }>('POST', '/auth/login', {
+    body: { email: offlinePassword.email, password: offlinePassword.password },
+  });
+  if (res.user.id !== sessionUserId) return null;
+  await exclusive(() => saveServerUser(res.user));
+  setRemoteToken(res.token);
+  await session.save(res.user.id, res.token);
+  offlinePassword = null;
+  return res.token;
+}
+
+/** "Criar conta": no servidor (exige internet). A conta entra como Monitor; o coordenador promove depois. */
 async function register(body: { name: string; email: string; nucleoId: string; password: string; confirmPassword: string }) {
-  const db = await getDb();
   const name = text(body.name, 2, 'Informe o nome');
   const mail = email(body.email);
-  if (!body.nucleoId || !(await nucleoById(body.nucleoId))) throw bad('Selecione um núcleo');
+  if (!body.nucleoId) throw bad('Selecione um núcleo');
   const pw = password(body.password);
   if (pw !== body.confirmPassword) throw bad('As senhas não conferem');
-  const id = uuid();
-  const at = now();
-  await db
-    .runAsync(
-      `INSERT INTO users (id, name, email, password_hash, role, nucleo_id, created_at, updated_at) VALUES (?, ?, ?, ?, 'MONITOR', ?, ?, ?)`,
-      id,
-      name,
-      mail,
-      await hashPassword(pw),
-      body.nucleoId,
-      at,
-      at,
-    )
-    .catch((e) => friendlySqlError(e, 'Este e-mail já está cadastrado'));
-  return { token: id, user: await publicUser((await userRow(id))!) };
+  const res = await online('criar a conta', () =>
+    request<{ token: string; user: ServerUser }>('POST', '/auth/register', {
+      body: { name, email: mail, nucleoId: body.nucleoId, password: pw, confirmPassword: pw },
+    }),
+  );
+  return startServerSession(res, mail, pw);
+}
+
+/** Sair: a cópia local fica (a mesma conta entra de novo e continua de onde parou). */
+async function logout() {
+  setRemoteToken(null);
+  offlinePassword = null;
+  await session.clear();
 }
 
 async function me() {
@@ -491,13 +600,14 @@ async function reassignPlants(nucleoId: string, conn: Conn) {
   }
 }
 
-type PlantioInput = { id?: string; name: string; area: Ring };
+/** Plantio com id: o novo já ganha o id aqui, e o servidor cria com o mesmo id quando a alteração chegar. */
+type PlantioInput = { id: string; name: string; area: Ring };
 
 function plantioList(v: unknown): PlantioInput[] {
   if (!Array.isArray(v)) throw bad('Lista de plantios inválida');
   if (v.length > 50) throw bad('Plantios demais (máximo 50)');
   const list = v.map((p: { id?: unknown; name?: unknown; area?: unknown }) => ({
-    ...(typeof p?.id === 'string' && p.id ? { id: p.id } : {}),
+    id: typeof p?.id === 'string' && p.id ? p.id : uuid(),
     name: text(p?.name, 2, 'Informe o nome do plantio'),
     area: ring(p?.area, 'do plantio'),
   }));
@@ -507,18 +617,25 @@ function plantioList(v: unknown): PlantioInput[] {
   return list;
 }
 
-/** Deixa os plantios do núcleo iguais à lista: atualiza os com id, cria os novos e remove os que ficaram de fora. */
+/**
+ * Deixa os plantios do núcleo iguais à lista (como o servidor): atualiza os que já existem, cria os novos e remove
+ * os que ficaram de fora. Um id de plantio de outro núcleo é recusado.
+ */
 async function syncPlantios(nucleoId: string, list: PlantioInput[], conn: Conn) {
   const own = new Set((await plantiosOf(nucleoId, conn)).map((p) => p.id));
-  if (list.some((p) => p.id && !own.has(p.id))) throw bad('Plantio inválido');
-  const keep = new Set(list.filter((p) => p.id).map((p) => p.id!));
+  const marks = list.map(() => '?').join(',');
+  const elsewhere = list.length
+    ? await conn.getAllAsync<{ id: string }>(`SELECT id FROM plantios WHERE nucleo_id <> ? AND id IN (${marks})`, nucleoId, ...list.map((p) => p.id))
+    : [];
+  if (elsewhere.length) throw bad('Plantio inválido');
+  const keep = new Set(list.map((p) => p.id));
   for (const id of own) if (!keep.has(id)) await conn.runAsync('DELETE FROM plantios WHERE id = ?', id);
   for (const p of list) {
-    if (p.id) await conn.runAsync('UPDATE plantios SET name = ?, area = ? WHERE id = ?', p.name, JSON.stringify(p.area), p.id);
+    if (own.has(p.id)) await conn.runAsync('UPDATE plantios SET name = ?, area = ? WHERE id = ?', p.name, JSON.stringify(p.area), p.id);
     else
       await conn.runAsync(
         'INSERT INTO plantios (id, nucleo_id, name, area, created_at) VALUES (?, ?, ?, ?, ?)',
-        uuid(),
+        p.id,
         nucleoId,
         p.name,
         JSON.stringify(p.area),
@@ -544,7 +661,16 @@ async function areas(sel?: ScopeSel | null): Promise<MapArea[]> {
 }
 
 /* ---------- Regiões e núcleos ---------- */
+/** Núcleos com a região. Antes de entrar ("Criar conta"), a lista vem do servidor. */
 async function nucleos(): Promise<Nucleo[]> {
+  if (!sessionUserId) {
+    try {
+      return await request<Nucleo[]>('GET', '/nucleos');
+    } catch (e) {
+      if (!(e instanceof OfflineError)) throw e;
+      // Sem internet: usa o que este celular já tem (pode estar vazio)
+    }
+  }
   const db = await getDb();
   const rows = await db.getAllAsync<NucleoRow & { r_number: number; r_name: string; r_ufs: string; r_created: string }>(
     `SELECT n.*, r.number AS r_number, r.name AS r_name, r.ufs AS r_ufs, r.created_at AS r_created
@@ -561,7 +687,7 @@ async function nucleos(): Promise<Nucleo[]> {
 async function regions(): Promise<RegionWithNucleos[]> {
   const db = await getDb();
   const u = await current();
-  const own = isGeneral(u) ? null : await regionOfNucleo(u.nucleoId);
+  const own = isGeneral(u) ? null : await regionOfNucleo(ownNucleo(u));
   const regionRows = own
     ? await db.getAllAsync<RegionRow>('SELECT * FROM regions WHERE id = ?', own)
     : await db.getAllAsync<RegionRow>('SELECT * FROM regions ORDER BY number');
@@ -634,6 +760,13 @@ async function createRegion(body: { number: number; name: string; ufs: string[] 
       now(),
     )
     .catch((e) => friendlySqlError(e, `Já existe a ${regionLabel(number)}`));
+  await enqueue(db, {
+    label: `Criar a ${regionLabel(number)}`,
+    method: 'POST',
+    path: '/regions',
+    body: { id, number, name, ufs },
+    entity: { table: 'regions', id },
+  });
   return { ...publicRegion((await regionById(id))!), nucleos: [] };
 }
 
@@ -648,6 +781,17 @@ async function updateRegion(id: string, body: Partial<{ number: number; name: st
   await db
     .runAsync('UPDATE regions SET number = ?, name = ?, ufs = ? WHERE id = ?', number, name, ufs, id)
     .catch((e) => friendlySqlError(e, `Já existe a ${regionLabel(number)}`));
+  const patch: Record<string, unknown> = {};
+  if (body.number !== undefined) patch.number = number;
+  if (body.name !== undefined) patch.name = name;
+  if (body.ufs !== undefined) patch.ufs = JSON.parse(ufs);
+  await enqueue(db, {
+    label: `Editar a ${regionLabel(number)}`,
+    method: 'PATCH',
+    path: `/regions/${id}`,
+    body: patch,
+    entity: { table: 'regions', id },
+  });
   return publicRegion((await regionById(id))!);
 }
 
@@ -656,15 +800,17 @@ async function deleteRegion(id: string) {
   requireRole(await current(), 'COORDENADOR_GERAL');
   const { n } = (await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM nucleos WHERE region_id = ?', id))!;
   if (n > 0) throw new ApiError(409, 'Mova ou remova os núcleos desta região antes de removê-la');
-  const res = await db.runAsync('DELETE FROM regions WHERE id = ?', id);
-  if (!res.changes) throw notFound('Região');
+  const r = await regionById(id);
+  if (!r) throw notFound('Região');
+  await db.runAsync('DELETE FROM regions WHERE id = ?', id);
+  await enqueue(db, { label: `Remover a ${regionLabel(r.number)}`, method: 'DELETE', path: `/regions/${id}`, entity: { table: 'regions', id } });
 }
 
 /** O Coordenador Regional só cria e edita núcleos na própria região; o Geral, em qualquer uma. */
 async function assertCanManageRegion(u: Me, regionId: string) {
   if (!isCoordinator(u)) throw new ApiError(403, 'Você não tem permissão para esta ação');
   if (isGeneral(u)) return;
-  if ((await regionOfNucleo(u.nucleoId)) !== regionId) throw new ApiError(403, 'Você só pode gerenciar núcleos da sua região');
+  if ((await regionOfNucleo(ownNucleo(u))) !== regionId) throw new ApiError(403, 'Você só pode gerenciar núcleos da sua região');
 }
 
 async function nucleoOut(id: string): Promise<Nucleo> {
@@ -696,6 +842,13 @@ async function createNucleo(body: NucleoInput) {
         now(),
       );
       if (list.length) await syncPlantios(id, list, tx);
+      await enqueue(tx, {
+        label: `Criar o núcleo ${name}`,
+        method: 'POST',
+        path: '/nucleos',
+        body: { id, name, regionId: body.regionId, fertilizationPeriodMonths: period, area, plantios: list },
+        entity: { table: 'nucleos', id },
+      });
     })
     .catch((e) => friendlySqlError(e, `Já existe um núcleo chamado ${name}`));
   return nucleoOut(id);
@@ -715,8 +868,16 @@ async function updateNucleo(id: string, body: Partial<NucleoInput>) {
     regionId = body.regionId;
   }
   const period = body.fertilizationPeriodMonths !== undefined ? months(body.fertilizationPeriodMonths) : n.fertilization_period_months;
-  const area = body.area !== undefined ? JSON.stringify(ring(body.area, 'do núcleo')) : n.area;
+  const newArea = body.area !== undefined ? ring(body.area, 'do núcleo') : undefined;
+  const area = newArea ? JSON.stringify(newArea) : n.area;
   const list = body.plantios !== undefined ? plantioList(body.plantios) : null;
+  // Para o servidor, só o que mudou
+  const patch: Record<string, unknown> = {};
+  if (body.name !== undefined) patch.name = name;
+  if (regionId !== n.region_id) patch.regionId = regionId;
+  if (body.fertilizationPeriodMonths !== undefined) patch.fertilizationPeriodMonths = period;
+  if (newArea) patch.area = newArea;
+  if (list) patch.plantios = list;
   await db
     .withExclusiveTransactionAsync(async (tx) => {
       await tx.runAsync(
@@ -728,6 +889,15 @@ async function updateNucleo(id: string, body: Partial<NucleoInput>) {
         id,
       );
       if (list) await syncPlantios(id, list, tx);
+      if (Object.keys(patch).length) {
+        await enqueue(tx, {
+          label: `Editar o núcleo ${name}`,
+          method: 'PATCH',
+          path: `/nucleos/${id}`,
+          body: patch,
+          entity: { table: 'nucleos', id },
+        });
+      }
     })
     .catch((e) => friendlySqlError(e, `Já existe um núcleo chamado ${name}`));
   return nucleoOut(id);
@@ -743,6 +913,7 @@ async function deleteNucleo(id: string) {
   const plants = (await db.getFirstAsync<{ c: number }>('SELECT COUNT(*) AS c FROM plants WHERE nucleo_id = ?', id))!.c;
   if (users > 0 || plants > 0) throw new ApiError(409, 'Este núcleo ainda tem pessoas ou plantas: mova ou remova antes');
   await db.runAsync('DELETE FROM nucleos WHERE id = ?', id);
+  await enqueue(db, { label: `Remover o núcleo ${n.name}`, method: 'DELETE', path: `/nucleos/${id}`, entity: { table: 'nucleos', id } });
 }
 
 /* ---------- Dashboard e estatísticas do núcleo ---------- */
@@ -905,45 +1076,75 @@ function plantFields(body: Partial<PlantInput>, partial: boolean) {
   return out;
 }
 
+/** Colunas da planta → campos que a API recebe (o plantio o servidor calcula de novo pelo local). */
+const PLANT_API: Record<string, string> = {
+  species: 'species',
+  planter_name: 'planterName',
+  monitor_id: 'monitorId',
+  planted_at: 'plantedAt',
+  photo_url: 'photoUrl',
+  address: 'address',
+  latitude: 'latitude',
+  longitude: 'longitude',
+};
+function plantBody(fields: Record<string, unknown>) {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(fields)) if (PLANT_API[k]) out[PLANT_API[k]] = v;
+  return out;
+}
+
 async function createPlant(body: PlantInput) {
   const db = await getDb();
   const u = await current();
+  const nucleoId = ownNucleo(u);
   const fields = plantFields(body, false);
   if (fields.monitor_id && !(await userRow(String(fields.monitor_id)))) throw bad('Monitor inválido');
   const id = uuid();
   const at = now();
-  const plantio_id = plantioAt(await plantiosOf(u.nucleoId), fields.latitude, fields.longitude);
-  const cols = { id, ...fields, nucleo_id: u.nucleoId, plantio_id, created_by_id: u.id, created_at: at, updated_at: at };
+  const plantio_id = plantioAt(await plantiosOf(nucleoId), fields.latitude, fields.longitude);
+  const cols = { id, ...fields, nucleo_id: nucleoId, plantio_id, created_by_id: u.id, created_at: at, updated_at: at };
   const keys = Object.keys(cols);
+  const first = body.initialFertilization
+    ? {
+        id: uuid(),
+        type: (body.initialFertilization.type ?? '').trim() || 'Não informado',
+        date: body.initialFertilization.date ? date(body.initialFertilization.date) : at,
+      }
+    : null;
   await db.withExclusiveTransactionAsync(async (tx) => {
     await tx.runAsync(`INSERT INTO plants (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`, ...Object.values(cols));
-    if (body.initialFertilization) {
-      const type = (body.initialFertilization.type ?? '').trim() || 'Não informado';
-      const when = body.initialFertilization.date ? date(body.initialFertilization.date) : at;
+    if (first) {
       await tx.runAsync(
         'INSERT INTO fertilizations (id, plant_id, type, date, registered_by_id, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-        uuid(),
+        first.id,
         id,
-        type,
-        when,
+        first.type,
+        first.date,
         u.id,
         at,
       );
     }
+    await enqueue(tx, {
+      label: `Cadastrar ${fields.species}`,
+      method: 'POST',
+      path: '/plants',
+      body: { id, ...plantBody(fields), ...(first ? { initialFertilization: first } : {}) },
+      entity: { table: 'plants', id },
+    });
   });
-  return plantOr404(id, u.nucleoId);
+  return plantOr404(id, nucleoId);
 }
 
 async function updatePlant(id: string, body: Partial<PlantInput>) {
   const db = await getDb();
-  const u = await current();
-  const before = await plantOr404(id, u.nucleoId);
+  const nucleoId = ownNucleo(await current());
+  const before = await plantOr404(id, nucleoId);
   const fields = plantFields(body, true);
   // Local mudou: a planta pode ter mudado de plantio
   if ('latitude' in fields || 'longitude' in fields) {
     const lat = 'latitude' in fields ? fields.latitude : before.latitude;
     const lon = 'longitude' in fields ? fields.longitude : before.longitude;
-    fields.plantio_id = plantioAt(await plantiosOf(u.nucleoId), lat, lon);
+    fields.plantio_id = plantioAt(await plantiosOf(nucleoId), lat, lon);
   }
   const keys = Object.keys(fields);
   if (keys.length) {
@@ -953,16 +1154,24 @@ async function updatePlant(id: string, body: Partial<PlantInput>) {
       now(),
       id,
     );
+    // Só os campos alterados: se outra pessoa mudou outro campo, as duas mudanças ficam
+    await enqueue(db, {
+      label: `Editar ${fields.species ?? before.species}`,
+      method: 'PATCH',
+      path: `/plants/${id}`,
+      body: plantBody(fields),
+      entity: { table: 'plants', id },
+    });
     // Foto trocada: apaga a antiga do armazenamento
     if ('photo_url' in fields && fields.photo_url !== before.photoUrl) removePhoto(before.photoUrl);
   }
-  return plantOr404(id, u.nucleoId);
+  return plantOr404(id, nucleoId);
 }
 
 async function finishPlant(id: string, reason: string, description?: string) {
   const db = await getDb();
-  const u = await current();
-  await plantOr404(id, u.nucleoId);
+  const nucleoId = ownNucleo(await current());
+  const p = await plantOr404(id, nucleoId);
   const why = text(reason, 2, 'Informe o motivo');
   const at = now();
   await db.runAsync(
@@ -973,42 +1182,59 @@ async function finishPlant(id: string, reason: string, description?: string) {
     at,
     id,
   );
-  return plantOr404(id, u.nucleoId);
+  await enqueue(db, {
+    label: `Finalizar ${p.species}`,
+    method: 'POST',
+    path: `/plants/${id}/finish`,
+    body: { reason: why, ...(description ? { description } : {}), finishedAt: at },
+    entity: { table: 'plants', id },
+  });
+  return plantOr404(id, nucleoId);
 }
 
 async function fertilize(id: string, type: string, when?: string) {
   const db = await getDb();
   const u = await current();
-  const p = await plantOr404(id, u.nucleoId);
+  const nucleoId = ownNucleo(u);
+  const p = await plantOr404(id, nucleoId);
   if (p.status === 'FINALIZADA') throw bad('Esta planta já foi finalizada');
   const kind = text(type, 1, 'Informe o tipo do adubo');
   const at = now();
+  const fid = uuid();
+  const day = when ? date(when) : at;
   await db.runAsync(
     'INSERT INTO fertilizations (id, plant_id, type, date, registered_by_id, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-    uuid(),
+    fid,
     id,
     kind,
-    when ? date(when) : at,
+    day,
     u.id,
     at,
   );
-  return plantOr404(id, u.nucleoId);
+  await enqueue(db, {
+    label: `Adubar ${p.species}`,
+    method: 'POST',
+    path: `/plants/${id}/fertilizations`,
+    body: { id: fid, type: kind, date: day },
+    entity: { table: 'fertilizations', id: fid },
+  });
+  return plantOr404(id, nucleoId);
 }
 
 async function deletePlant(id: string) {
   const db = await getDb();
-  const u = await current();
-  const p = await plantOr404(id, u.nucleoId);
+  const p = await plantOr404(id, ownNucleo(await current()));
   await db.runAsync('DELETE FROM plants WHERE id = ?', id);
+  await enqueue(db, { label: `Remover ${p.species}`, method: 'DELETE', path: `/plants/${id}`, entity: { table: 'plants', id } });
   removePhoto(p.photoUrl);
 }
 
 /* ---------- Usuários ---------- */
 /** O Regional só gerencia pessoas de núcleos da própria região e não define Coordenador Geral. */
-async function assertCanManage(u: Me, target: { nucleoId?: string; role?: string }) {
+async function assertCanManage(u: Me, target: { nucleoId?: string | null; role?: string }) {
   if (isGeneral(u)) return;
   if (target.role === 'COORDENADOR_GERAL') throw new ApiError(403, 'Só o Coordenador Geral define esse cargo');
-  if (target.nucleoId && (await regionOfNucleo(target.nucleoId).catch(() => null)) !== (await regionOfNucleo(u.nucleoId))) {
+  if (target.nucleoId && (await regionOfNucleo(target.nucleoId).catch(() => null)) !== (await regionOfNucleo(ownNucleo(u)))) {
     throw new ApiError(403, 'Você só pode gerenciar pessoas da sua região');
   }
 }
@@ -1018,9 +1244,9 @@ async function users(q = '') {
   const u = await current();
   let list = await db.getAllAsync<UserRow>('SELECT * FROM users ORDER BY name COLLATE NOCASE');
   if (!isGeneral(u)) {
-    const region = await regionOfNucleo(u.nucleoId);
+    const region = await regionOfNucleo(ownNucleo(u));
     const ids = new Set((await db.getAllAsync<{ id: string }>('SELECT id FROM nucleos WHERE region_id = ?', region)).map((r) => r.id));
-    list = list.filter((x) => ids.has(x.nucleo_id));
+    list = list.filter((x) => x.nucleo_id !== null && ids.has(x.nucleo_id));
   }
   const term = q.trim().toLowerCase();
   if (term) {
@@ -1034,7 +1260,7 @@ async function users(q = '') {
     list = list.filter(
       (x) =>
         x.name.toLowerCase().includes(term) ||
-        nucleoMatch.has(x.nucleo_id) ||
+        (x.nucleo_id !== null && nucleoMatch.has(x.nucleo_id)) ||
         (coord && x.role !== 'MONITOR') ||
         (monit && x.role === 'MONITOR'),
     );
@@ -1117,93 +1343,85 @@ async function userStats(id: string): Promise<UserStats> {
   };
 }
 
-type UserBody = { name: string; email: string; role: Role; nucleoId: string; password: string; avatarUrl?: string | null };
+/** `nucleoId` nulo só para Coordenador Geral. */
+type UserBody = { name: string; email: string; role: Role; nucleoId: string | null; password: string; avatarUrl?: string | null };
 
+/**
+ * Pessoas são cadastradas, editadas e removidas direto no servidor (senha e e-mail único), então exigem internet.
+ * As regras de permissão são conferidas aqui antes, para a mensagem sair na hora.
+ */
 async function createUser(body: UserBody) {
-  const db = await getDb();
   const u = await current();
   requireRole(u, 'COORDENADOR_GERAL', 'COORDENADOR_REGIONAL');
   const name = text(body.name, 2, 'Informe o nome');
   const mail = email(body.email);
   const r = role(body.role);
-  if (!body.nucleoId || !(await nucleoById(body.nucleoId))) throw bad('Selecione um núcleo');
+  if (r !== 'COORDENADOR_GERAL' && !body.nucleoId) throw bad('Selecione um núcleo');
   const pw = password(body.password);
   await assertCanManage(u, { nucleoId: body.nucleoId, role: r });
-  const id = uuid();
-  const at = now();
-  await db
-    .runAsync(
-      `INSERT INTO users (id, name, email, password_hash, role, avatar_url, nucleo_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      id,
-      name,
-      mail,
-      await hashPassword(pw),
-      r,
-      body.avatarUrl ?? null,
-      body.nucleoId,
-      at,
-      at,
-    )
-    .catch((e) => friendlySqlError(e, 'Este e-mail já está cadastrado'));
-  return publicUser((await userRow(id))!);
+  const created = await online('cadastrar pessoas', async () =>
+    request<ServerUser>('POST', '/users', {
+      body: { name, email: mail, role: r, nucleoId: body.nucleoId || null, password: pw, avatarUrl: await toServerPhoto(body.avatarUrl) },
+    }),
+  );
+  const row = await exclusive(() => saveServerUser(created));
+  notifyLocalChange();
+  return publicUser(row);
 }
 
 /** O próprio usuário edita seus dados; só o coordenador muda cargo e núcleo ou edita outras pessoas. */
 async function updateUser(id: string, body: Partial<UserBody>) {
-  const db = await getDb();
   const u = await current();
   const isSelf = u.id === id;
   if (!isSelf && !isCoordinator(u)) throw new ApiError(403, 'Você não tem permissão para esta ação');
   const target = await userRow(id);
   if (!target) throw notFound('Usuário');
 
-  const fields: Record<string, string | null> = {};
-  if (body.name !== undefined) fields.name = text(body.name, 2, 'Informe o nome');
-  if (body.email !== undefined) fields.email = email(body.email);
-  if (body.avatarUrl !== undefined) fields.avatar_url = body.avatarUrl || null;
+  const patch: Record<string, unknown> = {};
+  if (body.name !== undefined) patch.name = text(body.name, 2, 'Informe o nome');
+  if (body.email !== undefined) patch.email = email(body.email);
+  if (body.password) patch.password = password(body.password);
   if (isCoordinator(u)) {
-    if (body.role !== undefined) fields.role = role(body.role);
-    if (body.nucleoId !== undefined) {
-      if (!(await nucleoById(body.nucleoId))) throw bad('Selecione um núcleo');
-      fields.nucleo_id = body.nucleoId;
-    }
+    if (body.role !== undefined) patch.role = role(body.role);
+    if (body.nucleoId !== undefined) patch.nucleoId = body.nucleoId || null;
     if (!isSelf) await assertCanManage(u, { nucleoId: target.nucleo_id, role: target.role });
     await assertCanManage(u, { nucleoId: body.nucleoId, role: body.role === target.role ? undefined : body.role });
+    const finalRole = (patch.role as Role | undefined) ?? target.role;
+    const finalNucleo = 'nucleoId' in patch ? patch.nucleoId : target.nucleo_id;
+    if (finalRole !== 'COORDENADOR_GERAL' && !finalNucleo) throw bad('Selecione um núcleo');
   }
-  if (body.password) fields.password_hash = await hashPassword(password(body.password));
-
-  const keys = Object.keys(fields);
-  if (keys.length) {
-    await db
-      .runAsync(
-        `UPDATE users SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`,
-        ...Object.values(fields),
-        now(),
-        id,
-      )
-      .catch((e) => friendlySqlError(e, 'Este e-mail já está cadastrado'));
-    if ('avatar_url' in fields && fields.avatar_url !== target.avatar_url) removePhoto(target.avatar_url);
-  }
-  return publicUser((await userRow(id))!);
+  const saved = await online('editar pessoas', async () => {
+    if (body.avatarUrl !== undefined) patch.avatarUrl = await toServerPhoto(body.avatarUrl || null);
+    return request<ServerUser>('PATCH', `/users/${id}`, { body: patch });
+  });
+  const row = await exclusive(() => saveServerUser(saved));
+  if (row.avatar_url !== target.avatar_url) removePhoto(target.avatar_url);
+  // O cargo ou o núcleo podem ter mudado o que esta pessoa vê: sincroniza logo
+  notifyLocalChange();
+  return publicUser(row);
 }
 
 async function deleteUser(id: string) {
-  const db = await getDb();
   const u = await current();
   requireRole(u, 'COORDENADOR_GERAL', 'COORDENADOR_REGIONAL');
   if (u.id === id) throw bad('Você não pode remover a si mesmo');
   const target = await userRow(id);
   if (!target) throw notFound('Usuário');
   await assertCanManage(u, { nucleoId: target.nucleo_id, role: target.role });
-  await db.runAsync('DELETE FROM users WHERE id = ?', id).catch((e) => friendlySqlError(e));
+  await online('remover pessoas', () => request('DELETE', `/users/${id}`));
+  await exclusive(async () => {
+    const db = await getDb();
+    await db.runAsync('DELETE FROM users WHERE id = ?', id);
+  });
   removePhoto(target.avatar_url);
+  notifyLocalChange();
 }
 
 /* ---------- Preferências, bugs e fotos ---------- */
 async function preferences() {
   const u = await current();
   const row = (await userRow(u.id))!;
-  const n = await nucleoById(u.nucleoId);
+  const n = u.nucleoId ? await nucleoById(u.nucleoId) : null;
   return { theme: row.theme, fertilizationPeriodMonths: n?.fertilization_period_months ?? 3 };
 }
 
@@ -1212,14 +1430,22 @@ async function setTheme(theme: 'CLARO' | 'ESCURO') {
   const u = await current();
   if (theme !== 'CLARO' && theme !== 'ESCURO') throw bad('Tema inválido');
   await db.runAsync('UPDATE users SET theme = ? WHERE id = ?', theme, u.id);
+  await enqueue(db, { label: 'Mudar o tema', method: 'PUT', path: '/preferences/theme', body: { theme }, entity: { table: 'users', id: u.id } });
   return { theme };
 }
 
 async function setFertilizationPeriod(m: number) {
   const db = await getDb();
-  const u = await current();
+  const nucleoId = ownNucleo(await current());
   const value = months(m);
-  await db.runAsync('UPDATE nucleos SET fertilization_period_months = ? WHERE id = ?', value, u.nucleoId);
+  await db.runAsync('UPDATE nucleos SET fertilization_period_months = ? WHERE id = ?', value, nucleoId);
+  await enqueue(db, {
+    label: `Período de adubamento: ${value} meses`,
+    method: 'PUT',
+    path: '/preferences/fertilization-period',
+    body: { months: value },
+    entity: { table: 'nucleos', id: nucleoId },
+  });
   return { fertilizationPeriodMonths: value };
 }
 
@@ -1229,6 +1455,7 @@ async function reportBug(description: string) {
   const desc = text(description, 10, 'Descreva o bug com mais detalhes');
   const id = uuid();
   await db.runAsync('INSERT INTO bug_reports (id, description, user_id, created_at) VALUES (?, ?, ?, ?)', id, desc, u.id, now());
+  await enqueue(db, { label: 'Reportar bug', method: 'POST', path: '/bugs', body: { id, description: desc } });
   return { id, description: desc };
 }
 
@@ -1244,28 +1471,35 @@ async function upload(uri: string) {
   return { url: dest.uri };
 }
 
+/** Gravação local + fila: uma por vez, sem se misturar com o que a sincronização grava. */
+const locked =
+  <A extends unknown[], R>(fn: (...args: A) => Promise<R>) =>
+  (...args: A) =>
+    exclusive(() => fn(...args));
+
 export const localApi = {
   login,
   register,
+  logout,
   me,
   nucleos,
   regions,
-  createRegion,
-  updateRegion,
-  deleteRegion,
-  createNucleo,
-  updateNucleo,
-  deleteNucleo,
+  createRegion: locked(createRegion),
+  updateRegion: locked(updateRegion),
+  deleteRegion: locked(deleteRegion),
+  createNucleo: locked(createNucleo),
+  updateNucleo: locked(updateNucleo),
+  deleteNucleo: locked(deleteNucleo),
   areas,
   dashboard,
   nucleoStats,
   plants,
   plant,
-  createPlant,
-  updatePlant,
-  finishPlant,
-  fertilize,
-  deletePlant,
+  createPlant: locked(createPlant),
+  updatePlant: locked(updatePlant),
+  finishPlant: locked(finishPlant),
+  fertilize: locked(fertilize),
+  deletePlant: locked(deletePlant),
   users,
   user,
   userStats,
@@ -1273,8 +1507,8 @@ export const localApi = {
   updateUser,
   deleteUser,
   preferences,
-  setTheme,
-  setFertilizationPeriod,
-  reportBug,
+  setTheme: locked(setTheme),
+  setFertilizationPeriod: locked(setFertilizationPeriod),
+  reportBug: locked(reportBug),
   upload,
 };

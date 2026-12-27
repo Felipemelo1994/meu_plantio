@@ -1,11 +1,14 @@
 import { relations } from 'drizzle-orm';
 import {
+  bigint,
   doublePrecision,
   index,
   integer,
   jsonb,
   pgEnum,
+  pgSequence,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uuid,
@@ -28,6 +31,16 @@ const timestamps = {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 };
 
+/**
+ * Sincronização com o app (que funciona sem internet): toda linha gravada ou alterada ganha o próximo número da
+ * sequência `sync_seq` (preenchido por trigger, ver drizzle/0004_sync.sql), e o app pede "o que mudou depois do
+ * número N". As exclusões ficam em `sync_deletions`.
+ */
+export const syncSequence = pgSequence('sync_seq');
+const syncSeq = {
+  syncSeq: bigint('sync_seq', { mode: 'number' }).notNull().default(0),
+};
+
 /** Região (ex.: 2ª Região = Amazonas, 3ª Região = Porto Velho), com os estados (UFs) que abrange, usados no mapa das estatísticas. */
 export const regions = pgTable('regions', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -37,6 +50,7 @@ export const regions = pgTable('regions', {
   /** Siglas dos estados que a região abrange (uma região pode ter vários: AM, RR…). */
   ufs: text('ufs').array().notNull(),
   ...timestamps,
+  ...syncSeq,
 });
 
 /** Núcleo (ex.: Jardim do Norte, Flor do Norte, Menino Deus, Novo Airão), sempre dentro de uma região. */
@@ -51,6 +65,7 @@ export const nucleos = pgTable('nucleos', {
   /** Área do núcleo desenhada no mapa (obrigatória nos núcleos novos; os antigos podem não ter). */
   area: jsonb('area').$type<Ring>(),
   ...timestamps,
+  ...syncSeq,
 });
 
 /**
@@ -67,6 +82,7 @@ export const plantios = pgTable(
     name: text('name').notNull(),
     area: jsonb('area').$type<Ring>().notNull(),
     ...timestamps,
+    ...syncSeq,
   },
   (t) => [index('plantios_nucleo_idx').on(t.nucleoId)],
 );
@@ -79,8 +95,10 @@ export const users = pgTable('users', {
   role: roleEnum('role').notNull().default('MONITOR'),
   avatarUrl: text('avatar_url'),
   theme: themeEnum('theme').notNull().default('CLARO'),
-  nucleoId: uuid('nucleo_id').notNull().references(() => nucleos.id),
+  /** Núcleo da pessoa. Só o Coordenador Geral pode ficar sem núcleo (ele vê todos). */
+  nucleoId: uuid('nucleo_id').references(() => nucleos.id),
   ...timestamps,
+  ...syncSeq,
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 
@@ -105,6 +123,7 @@ export const plants = pgTable(
     plantioId: uuid('plantio_id').references(() => plantios.id, { onDelete: 'set null' }),
     createdById: uuid('created_by_id').notNull().references(() => users.id),
     ...timestamps,
+    ...syncSeq,
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
   },
   (t) => [index('plants_nucleo_status_idx').on(t.nucleoId, t.status)],
@@ -119,6 +138,7 @@ export const fertilizations = pgTable(
     date: timestamp('date', { withTimezone: true }).notNull().defaultNow(),
     registeredById: uuid('registered_by_id').notNull().references(() => users.id),
     ...timestamps,
+    ...syncSeq,
   },
   (t) => [index('fertilizations_plant_date_idx').on(t.plantId, t.date)],
 );
@@ -129,6 +149,30 @@ export const bugReports = pgTable('bug_reports', {
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   ...timestamps,
 });
+
+/** Linhas apagadas (preenchida por trigger), para o app apagar a cópia dele (ids que ele não tem são ignorados). */
+export const syncDeletions = pgTable(
+  'sync_deletions',
+  {
+    seq: bigint('seq', { mode: 'number' }).primaryKey(),
+    tableName: text('table_name').notNull(),
+    rowId: uuid('row_id').notNull(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('sync_deletions_table_idx').on(t.tableName, t.seq)],
+);
+
+/**
+ * Respostas já dadas a pedidos com o cabeçalho `Idempotency-Key` (o app reenvia a fila quando a resposta se perde):
+ * a mesma chave devolve a mesma resposta, sem repetir a ação.
+ */
+export const syncRequests = pgTable('sync_requests', {
+  key: text('key').notNull(),
+  userId: uuid('user_id').notNull(),
+  status: integer('status').notNull(),
+  body: jsonb('body'),
+  ...timestamps,
+}, (t) => [primaryKey({ columns: [t.userId, t.key] })]);
 
 /* ---------- Relações (para consultas com `with`) ---------- */
 export const regionsRelations = relations(regions, ({ many }) => ({ nucleos: many(nucleos) }));

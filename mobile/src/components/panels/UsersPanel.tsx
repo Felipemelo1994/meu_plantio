@@ -72,11 +72,13 @@ export function UsersPanel({
       <View style={styles.identity}>
         <Text style={styles.title}>{data ? `${people.length} ${people.length === 1 ? 'pessoa' : 'pessoas'}` : 'Usuários'}</Text>
         <View style={styles.metaItem}>
-          <AppIcon name={isCoordinator && user?.nucleo.region ? 'location' : 'nucleo'} size={15} color={colors.accentInk} />
+          <AppIcon name={isCoordinator && user?.nucleo?.region ? 'location' : 'nucleo'} size={15} color={colors.accentInk} />
           <Text style={styles.metaText} numberOfLines={1}>
-            {isCoordinator && user?.nucleo.region
+            {isCoordinator && user?.nucleo?.region
               ? `${user.nucleo.region.label} · ${user.nucleo.region.name}`
-              : `Núcleo ${user?.nucleo.name ?? ''}`}
+              : user?.nucleo
+                ? `Núcleo ${user.nucleo.name}`
+                : 'Coordenação geral'}
           </Text>
         </View>
         <Text style={styles.about}>Monitores e coordenadores que cuidam do plantio</Text>
@@ -146,7 +148,8 @@ function Group({ title, people, onOpen }: { title: string; people: User[]; onOpe
                 {p.name}
               </Text>
               <Text style={styles.sub} numberOfLines={1}>
-                {roleLabel[p.role]} · {p.nucleo.name}
+                {roleLabel[p.role]}
+                {p.nucleo ? ` · ${p.nucleo.name}` : ''}
               </Text>
             </View>
             <AppIcon name="chevron-forward" size={18} color={colors.ink(0.45)} />

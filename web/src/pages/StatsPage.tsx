@@ -77,7 +77,7 @@ export function OverviewStatsPage() {
     ? `${data.region.label} · ${data.region.name}`
     : isGeneral
       ? 'Todas as regiões'
-      : `${user?.nucleo.region.label ?? 'Sua região'} · ${user?.nucleo.region.name ?? ''}`;
+      : `${user?.nucleo?.region.label ?? 'Sua região'} · ${user?.nucleo?.region.name ?? ''}`;
   // Núcleos agrupados por região (só mostra o título da região quando há mais de uma)
   const nucleoGroups = shownRegions
     .map((r) => ({ region: r, items: data.nucleos.filter((n) => n.regionId === r.id) }))

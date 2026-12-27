@@ -1,6 +1,6 @@
 /**
  * Teste de integração dos fluxos do app. Requer um Postgres com migrações + seed aplicados:
- *   DATABASE_URL=... npm run db:migrate && npm run seed && npm test
+ *   DATABASE_URL=... npm run db:migrate && npm run seed:demo && npm test
  */
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';

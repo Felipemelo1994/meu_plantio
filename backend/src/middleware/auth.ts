@@ -5,11 +5,13 @@ import { db, schema } from '../db';
 import type { Role } from '../db/schema';
 import { env } from '../lib/env';
 import { HttpError } from '../lib/errors';
+import { idempotency } from './idempotency';
 
 export interface AuthUser {
   id: string;
   role: Role;
-  nucleoId: string;
+  /** Só o Coordenador Geral pode estar sem núcleo. */
+  nucleoId: string | null;
 }
 
 declare global {
@@ -29,7 +31,7 @@ export function signToken(user: AuthUser) {
  * Confere o token e lê o cargo e o núcleo atuais no banco: se um coordenador mudar o cargo ou o núcleo de alguém
  * (ou remover a pessoa), vale na hora, sem esperar um novo login.
  */
-export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
+export async function requireAuth(req: Request, res: Response, next: NextFunction) {
   const header = req.headers.authorization;
   if (!header?.startsWith('Bearer ')) return next(new HttpError(401, 'Não autenticado'));
   let payload: AuthUser;
@@ -45,10 +47,11 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
     });
     if (!row) return next(new HttpError(401, 'Sessão expirada, faça login novamente'));
     req.user = { id: row.id, role: row.role, nucleoId: row.nucleoId };
-    next();
   } catch (e) {
-    next(e);
+    return next(e);
   }
+  // Alteração reenviada pelo app (mesma Idempotency-Key): devolve a resposta já dada
+  await idempotency(req, res, next);
 }
 
 export function requireRole(...roles: Role[]) {

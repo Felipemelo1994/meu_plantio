@@ -73,7 +73,7 @@ export function UserDetail({ userId, self }: { userId: string; self?: boolean })
               ['Nome:', user.name],
               ['E-mail:', user.email],
               ['Cargo:', roleLabel[user.role]],
-              ['Núcleo:', user.nucleo.name],
+              ['Núcleo:', user.nucleo?.name ?? 'Coordenação geral'],
             ]}
           />
           {self ? <GlassButton variant="danger" title="Logout" onPress={() => void signOut()} /> : null}

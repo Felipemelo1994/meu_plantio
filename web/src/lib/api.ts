@@ -58,8 +58,9 @@ export interface User {
   email: string;
   role: Role;
   avatarUrl: string | null;
-  nucleoId: string;
-  nucleo: Nucleo & { region: Region };
+  /** Só o Coordenador Geral pode estar sem núcleo. */
+  nucleoId: string | null;
+  nucleo: (Nucleo & { region: Region }) | null;
 }
 
 export interface Period {

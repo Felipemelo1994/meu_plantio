@@ -29,6 +29,10 @@ services:
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-meuplantio}:${POSTGRES_PASSWORD:-meuplantio}@db:5432/${POSTGRES_DB:-meuplantio}
       JWT_SECRET: ${JWT_SECRET:-troque-este-segredo}
+      # Banco vazio: a API cria só o Coordenador Geral com estes dados (ver backend/src/db/seed.ts)
+      ADMIN_NAME: ${ADMIN_NAME:-Coordenador Geral}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       PORT: 3333
       # URL usada nos links das fotos enviadas — precisa ser acessível pelo celular
       PUBLIC_URL: http://${HOST_IP:-localhost}:3333

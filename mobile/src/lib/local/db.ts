@@ -1,16 +1,17 @@
 import * as SQLite from 'expo-sqlite';
-import { Directory, File, Paths } from 'expo-file-system';
-import { seedData, seedPhotos } from './seedData';
+import { Directory, Paths } from 'expo-file-system';
 
 /**
- * Banco do app no armazenamento interno do celular (SQLite). Guarda tudo o que antes ficava no servidor:
- * regiões, núcleos, usuários, plantas, adubamentos e bugs reportados. Na primeira abertura é preenchido com os
- * dados copiados do computador (`seedData`).
+ * Banco do app no armazenamento interno do celular (SQLite): uma cópia dos dados que a pessoa vê no servidor
+ * (regiões, núcleos, plantios, usuários, plantas e adubamentos), mais a fila do que foi feito sem internet.
+ * O app lê e grava aqui, sem esperar a rede; sync.ts envia a fila e traz o que mudou no servidor.
+ *
+ * Usuários aparecem sem senha, e as colunas que apontam para usuários não têm chave estrangeira: uma planta pode
+ * ter sido cadastrada por alguém de fora do que esta pessoa enxerga.
  */
+const VERSION = '2';
+
 const SCHEMA = `
-PRAGMA journal_mode = WAL;
-PRAGMA foreign_keys = ON;
-CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY NOT NULL, value TEXT);
 CREATE TABLE IF NOT EXISTS regions (
   id TEXT PRIMARY KEY NOT NULL,
   number INTEGER NOT NULL UNIQUE,
@@ -37,12 +38,11 @@ CREATE INDEX IF NOT EXISTS plantios_nucleo_idx ON plantios (nucleo_id);
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY NOT NULL,
   name TEXT NOT NULL,
-  email TEXT NOT NULL UNIQUE,
-  password_hash TEXT NOT NULL,
+  email TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'MONITOR',
   avatar_url TEXT,
   theme TEXT NOT NULL DEFAULT 'ESCURO',
-  nucleo_id TEXT NOT NULL REFERENCES nucleos(id),
+  nucleo_id TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS plants (
   id TEXT PRIMARY KEY NOT NULL,
   species TEXT NOT NULL,
   planter_name TEXT NOT NULL,
-  monitor_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  monitor_id TEXT,
   planted_at TEXT NOT NULL,
   photo_url TEXT,
   address TEXT,
@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS plants (
   finish_description TEXT,
   nucleo_id TEXT NOT NULL REFERENCES nucleos(id),
   plantio_id TEXT REFERENCES plantios(id) ON DELETE SET NULL,
-  created_by_id TEXT NOT NULL REFERENCES users(id),
+  created_by_id TEXT NOT NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -72,17 +72,46 @@ CREATE TABLE IF NOT EXISTS fertilizations (
   plant_id TEXT NOT NULL REFERENCES plants(id) ON DELETE CASCADE,
   type TEXT NOT NULL,
   date TEXT NOT NULL,
-  registered_by_id TEXT NOT NULL REFERENCES users(id),
+  registered_by_id TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS fertilizations_plant_date_idx ON fertilizations (plant_id, date);
 CREATE TABLE IF NOT EXISTS bug_reports (
   id TEXT PRIMARY KEY NOT NULL,
   description TEXT NOT NULL,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+-- Fila do que foi feito no celular e ainda não chegou ao servidor (pedidos à API, na ordem)
+CREATE TABLE IF NOT EXISTS outbox (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  id TEXT NOT NULL UNIQUE,
+  label TEXT NOT NULL,
+  method TEXT NOT NULL,
+  path TEXT NOT NULL,
+  body TEXT,
+  entity_table TEXT,
+  entity_id TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT,
+  created_at TEXT NOT NULL
+);
+-- Fotos do celular já enviadas ao servidor (o app continua mostrando o arquivo local)
+CREATE TABLE IF NOT EXISTS uploads (
+  local_uri TEXT PRIMARY KEY NOT NULL,
+  remote_url TEXT NOT NULL UNIQUE
+);
+-- Alterações que o servidor recusou (ex.: nome repetido), para mostrar à pessoa
+CREATE TABLE IF NOT EXISTS sync_failures (
+  id TEXT PRIMARY KEY NOT NULL,
+  label TEXT NOT NULL,
+  message TEXT NOT NULL,
+  at TEXT NOT NULL
+);
 `;
+
+/** Tabelas de dados, das que dependem das outras para as de que elas dependem (ordem de apagar). */
+const DATA_TABLES = ['bug_reports', 'fertilizations', 'plants', 'users', 'plantios', 'nucleos', 'regions'];
 
 /** Pasta das fotos (plantas e perfis) no armazenamento interno do app. */
 export function photosDir() {
@@ -93,14 +122,19 @@ export function photosDir() {
 
 let ready: Promise<SQLite.SQLiteDatabase> | null = null;
 
-/** Abre o banco (uma vez), cria as tabelas e, na primeira abertura, copia os dados iniciais. */
+/** Abre o banco (uma vez). Bancos da versão antiga (só no celular) são recriados vazios: os dados vêm do servidor. */
 export function getDb() {
   ready ??= (async () => {
     const db = await SQLite.openDatabaseAsync('meuplantio.db');
-    await db.execAsync(SCHEMA);
-    await upgrade(db);
-    const seeded = await db.getFirstAsync<{ value: string }>('SELECT value FROM meta WHERE key = ?', 'seeded');
-    if (!seeded) await importSeed(db);
+    await db.execAsync(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA foreign_keys = ON;
+      PRAGMA busy_timeout = 5000;
+      CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY NOT NULL, value TEXT);
+    `);
+    const v = await db.getFirstAsync<{ value: string }>('SELECT value FROM meta WHERE key = ?', 'schema');
+    if (v?.value !== VERSION) await recreate(db);
+    else await db.execAsync(SCHEMA);
     return db;
   })().catch((e) => {
     ready = null;
@@ -109,121 +143,45 @@ export function getDb() {
   return ready;
 }
 
-/**
- * Bancos criados por versões anteriores do app: acrescenta as colunas novas (área do núcleo e plantio da planta).
- * A tabela de plantios já vem do `CREATE TABLE IF NOT EXISTS`.
- */
-async function upgrade(db: SQLite.SQLiteDatabase) {
-  const has = async (table: string, column: string) =>
-    (await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${table})`)).some((c) => c.name === column);
-  if (!(await has('nucleos', 'area'))) await db.execAsync('ALTER TABLE nucleos ADD COLUMN area TEXT');
-  if (!(await has('plants', 'plantio_id')))
-    await db.execAsync('ALTER TABLE plants ADD COLUMN plantio_id TEXT REFERENCES plantios(id) ON DELETE SET NULL');
+async function recreate(db: SQLite.SQLiteDatabase) {
+  await db.execAsync(
+    [...DATA_TABLES, 'outbox', 'uploads', 'sync_failures'].map((t) => `DROP TABLE IF EXISTS ${t};`).join('\n') + 'DELETE FROM meta;',
+  );
+  clearPhotos();
+  await db.execAsync(SCHEMA);
+  await db.runAsync('INSERT INTO meta (key, value) VALUES (?, ?)', 'schema', VERSION);
 }
 
-/** Grava as fotos iniciais como arquivos e devolve nome → endereço local (file://). */
-function writeSeedPhotos() {
-  const dir = photosDir();
-  const urls: Record<string, string> = {};
-  for (const [name, base64] of Object.entries(seedPhotos)) {
-    const file = new File(dir, name);
-    if (!file.exists) {
-      file.create({ intermediates: true });
-      file.writeSync(base64, { encoding: 'base64' });
-    }
-    urls[name] = file.uri;
+/** Apaga as fotos guardadas no celular (troca de conta ou banco recriado). */
+function clearPhotos() {
+  try {
+    const dir = new Directory(Paths.document, 'photos');
+    if (dir.exists) dir.delete();
+  } catch {
+    /* sem fotos */
   }
-  return urls;
 }
 
-async function importSeed(db: SQLite.SQLiteDatabase) {
-  const photo = writeSeedPhotos();
-  const now = new Date().toISOString();
-  const url = (name: string | null) => (name ? (photo[name] ?? null) : null);
-  await db.withExclusiveTransactionAsync(async (tx) => {
-    for (const r of seedData.regions) {
-      await tx.runAsync(
-        'INSERT INTO regions (id, number, name, ufs, created_at) VALUES (?, ?, ?, ?, ?)',
-        r.id,
-        r.number,
-        r.name,
-        JSON.stringify(r.ufs),
-        r.createdAt ?? now,
-      );
-    }
-    for (const n of seedData.nucleos) {
-      await tx.runAsync(
-        'INSERT INTO nucleos (id, name, region_id, fertilization_period_months, area, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-        n.id,
-        n.name,
-        n.regionId,
-        n.fertilizationPeriodMonths,
-        n.area ? JSON.stringify(n.area) : null,
-        n.createdAt ?? now,
-      );
-    }
-    for (const p of seedData.plantios ?? []) {
-      await tx.runAsync(
-        'INSERT INTO plantios (id, nucleo_id, name, area, created_at) VALUES (?, ?, ?, ?, ?)',
-        p.id,
-        p.nucleoId,
-        p.name,
-        JSON.stringify(p.area),
-        p.createdAt ?? now,
-      );
-    }
-    for (const u of seedData.users) {
-      await tx.runAsync(
-        `INSERT INTO users (id, name, email, password_hash, role, avatar_url, theme, nucleo_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        u.id,
-        u.name,
-        u.email,
-        u.passwordHash,
-        u.role,
-        url(u.avatar),
-        u.theme,
-        u.nucleoId,
-        u.createdAt ?? now,
-        now,
-      );
-    }
-    for (const p of seedData.plants) {
-      await tx.runAsync(
-        `INSERT INTO plants (id, species, planter_name, monitor_id, planted_at, photo_url, address, latitude, longitude, status,
-           finished_at, finish_reason, finish_description, nucleo_id, plantio_id, created_by_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        p.id,
-        p.species,
-        p.planterName,
-        p.monitorId,
-        p.plantedAt ?? now,
-        url(p.photo),
-        p.address,
-        p.latitude,
-        p.longitude,
-        p.status,
-        p.finishedAt,
-        p.finishReason,
-        p.finishDescription,
-        p.nucleoId,
-        p.plantioId ?? null,
-        p.createdById,
-        p.createdAt ?? now,
-        now,
-      );
-    }
-    for (const f of seedData.fertilizations) {
-      await tx.runAsync(
-        'INSERT INTO fertilizations (id, plant_id, type, date, registered_by_id, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-        f.id,
-        f.plantId,
-        f.type,
-        f.date ?? now,
-        f.registeredById,
-        now,
-      );
-    }
-    await tx.runAsync('INSERT INTO meta (key, value) VALUES (?, ?)', 'seeded', now);
-  });
+/**
+ * Esquece os dados de outra conta: apaga a cópia local, a fila, as fotos e a posição da sincronização.
+ * Usado quando outra pessoa entra neste celular.
+ */
+export async function resetLocalData() {
+  const db = await getDb();
+  await db.execAsync(
+    [...DATA_TABLES, 'outbox', 'uploads', 'sync_failures'].map((t) => `DELETE FROM ${t};`).join('\n') +
+      `DELETE FROM meta WHERE key <> 'schema';`,
+  );
+  clearPhotos();
+}
+
+/** Valor guardado em `meta` (posição da sincronização, dono dos dados…). */
+export async function getMeta(key: string) {
+  const db = await getDb();
+  return (await db.getFirstAsync<{ value: string | null }>('SELECT value FROM meta WHERE key = ?', key))?.value ?? null;
+}
+
+export async function setMeta(key: string, value: string | null, conn?: Pick<SQLite.SQLiteDatabase, 'runAsync'>) {
+  const c = conn ?? (await getDb());
+  await c.runAsync('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, value);
 }

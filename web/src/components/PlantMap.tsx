@@ -225,7 +225,7 @@ export function PlantMap({ layersOpen, onToggleLayers, layersButtonRef }: PlantM
   const { controls } = useMapApi();
   const { user } = useAuth();
   // Região do usuário: o mapa começa nela e volta para ela quando não há plantas para enquadrar
-  const area = regionBounds(user?.nucleo.region?.ufs);
+  const area = regionBounds(user?.nucleo?.region?.ufs);
   const areaRef = useRef(area);
   const { mode: theme } = useTheme();
   const [settings, setSettings] = useMapSettings();

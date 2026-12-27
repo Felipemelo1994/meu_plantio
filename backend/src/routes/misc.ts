@@ -9,6 +9,7 @@ import { db, schema } from '../db';
 import { env } from '../lib/env';
 import { HttpError, notFound } from '../lib/errors';
 import { computeStatus } from '../lib/fertilization';
+import { ownNucleo } from '../lib/scope';
 import { currentUser, requireAuth, requireRole } from '../middleware/auth';
 
 const { nucleos, users, plants, fertilizations, bugReports } = schema;
@@ -21,7 +22,7 @@ preferencesRouter.get('/', async (req, res) => {
   const me = currentUser(req);
   const user = await db.query.users.findFirst({ where: eq(users.id, me.id), with: { nucleo: true } });
   if (!user) throw notFound('Usuário');
-  res.json({ theme: user.theme, fertilizationPeriodMonths: user.nucleo.fertilizationPeriodMonths });
+  res.json({ theme: user.theme, fertilizationPeriodMonths: user.nucleo?.fertilizationPeriodMonths ?? 3 });
 });
 
 /** "Tema": claro ou escuro (por usuário). */
@@ -36,7 +37,7 @@ preferencesRouter.put('/fertilization-period', async (req, res) => {
   const { months } = z
     .object({ months: z.number().int().min(3, 'Mínimo de 3 meses').max(6, 'Máximo de 6 meses') })
     .parse(req.body);
-  await db.update(nucleos).set({ fertilizationPeriodMonths: months }).where(eq(nucleos.id, currentUser(req).nucleoId));
+  await db.update(nucleos).set({ fertilizationPeriodMonths: months }).where(eq(nucleos.id, ownNucleo(currentUser(req))));
   res.json({ fertilizationPeriodMonths: months });
 });
 
@@ -45,10 +46,13 @@ export const bugsRouter = Router();
 bugsRouter.use(requireAuth);
 
 bugsRouter.post('/', async (req, res) => {
-  const { description } = z
-    .object({ description: z.string().trim().min(10, 'Descreva o bug com mais detalhes') })
+  const { id, description } = z
+    .object({ id: z.string().uuid().optional(), description: z.string().trim().min(10, 'Descreva o bug com mais detalhes') })
     .parse(req.body);
-  const [bug] = await db.insert(bugReports).values({ description, userId: currentUser(req).id }).returning();
+  const [bug] = await db
+    .insert(bugReports)
+    .values({ ...(id ? { id } : {}), description, userId: currentUser(req).id })
+    .returning();
   res.status(201).json(bug);
 });
 
@@ -63,11 +67,11 @@ export const dashboardRouter = Router();
 dashboardRouter.use(requireAuth);
 
 dashboardRouter.get('/', async (req, res) => {
-  const me = currentUser(req);
-  const nucleo = await db.query.nucleos.findFirst({ where: eq(nucleos.id, me.nucleoId) });
+  const nucleoId = ownNucleo(currentUser(req));
+  const nucleo = await db.query.nucleos.findFirst({ where: eq(nucleos.id, nucleoId) });
   if (!nucleo) throw notFound('Núcleo');
   const active = await db.query.plants.findMany({
-    where: and(eq(plants.nucleoId, me.nucleoId), eq(plants.status, 'ATIVA')),
+    where: and(eq(plants.nucleoId, nucleoId), eq(plants.status, 'ATIVA')),
     columns: { species: true },
     with: { fertilizations: { columns: { date: true }, orderBy: [desc(fertilizations.date)], limit: 1 } },
   });
@@ -90,16 +94,16 @@ dashboardRouter.get('/', async (req, res) => {
  * atrasadas e as que vencem logo, os últimos 6 meses, espécies, quem mais plantou e quem mais adubou.
  */
 dashboardRouter.get('/stats', async (req, res) => {
-  const me = currentUser(req);
-  const nucleo = await db.query.nucleos.findFirst({ where: eq(nucleos.id, me.nucleoId) });
+  const nucleoId = ownNucleo(currentUser(req));
+  const nucleo = await db.query.nucleos.findFirst({ where: eq(nucleos.id, nucleoId) });
   if (!nucleo) throw notFound('Núcleo');
   const all = await db.query.plants.findMany({
-    where: eq(plants.nucleoId, me.nucleoId),
+    where: eq(plants.nucleoId, nucleoId),
     columns: { id: true, species: true, planterName: true, plantedAt: true, photoUrl: true, latitude: true, status: true, finishReason: true },
     with: { fertilizations: { columns: { date: true, registeredById: true }, orderBy: [desc(fertilizations.date)] } },
   });
   const members = await db.query.users.findMany({
-    where: eq(users.nucleoId, me.nucleoId),
+    where: eq(users.nucleoId, nucleoId),
     columns: { id: true, name: true, avatarUrl: true, role: true },
   });
 

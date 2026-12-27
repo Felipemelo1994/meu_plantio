@@ -69,7 +69,7 @@ export function LocationPicker({
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   // Região do usuário: sem local escolhido, o mapa abre mostrando ela
-  const area = regionBounds(user?.nucleo.region?.ufs);
+  const area = regionBounds(user?.nucleo?.region?.ufs);
   const home: Coords = area ? { latitude: (area[1] + area[3]) / 2, longitude: (area[0] + area[2]) / 2 } : FALLBACK;
   const mapRef = useRef<MapRef>(null);
   const cameraRef = useRef<CameraRef>(null);

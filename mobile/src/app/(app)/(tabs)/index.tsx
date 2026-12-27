@@ -48,6 +48,7 @@ import { SectionTitle } from '@/components/profile/ProfileView';
 import { AppIcon, NUCLEO_ICON, QR_ICON, type AppIconName } from '@/components/AppIcon';
 import { MapModeSheet } from '@/components/MapModeSheet';
 import { ScopeSheet } from '@/components/ScopeSheet';
+import { SyncBadge } from '@/components/SyncStatus';
 import { Avatar, EmptyState, Loading, StatusBadge, statusMeta } from '@/components/ui';
 import { api, type Dashboard, type FertilizationStatus, type Plant } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -176,7 +177,7 @@ export default function HomeScreen() {
   // Sem plantas com local, o mapa mostra a área do núcleo e dos plantios; sem elas, a região em foco
   const shapes = data?.areas;
   const regions = data?.regions;
-  const ownUfs = user?.nucleo.region?.ufs;
+  const ownUfs = user?.nucleo?.region?.ufs;
   // Estados da região em foco (tracejados no mapa): a do núcleo escolhido, a região escolhida ou todas com núcleos
   const scopeUfs = useMemo(() => {
     const own = ownUfs ?? [];
@@ -550,10 +551,12 @@ export default function HomeScreen() {
       {/* Resumo sobre o mapa (só com a folha no meio) */}
       <Animated.View pointerEvents="none" style={[styles.hero, heroStyle]} onLayout={(e) => heroH.set(e.nativeEvent.layout.height)}>
         {/* Saudação numa cápsula escura: legível sobre qualquer parte do mapa */}
+        {/* A nuvem aparece só com alterações aguardando envio ou sem conexão */}
         <View style={styles.heroGreeting}>
+          <SyncBadge />
           <Text style={styles.heroLabel} numberOfLines={1}>
             Olá, <Text style={styles.heroName}>{user?.name?.split(' ')[0]}</Text> ·{' '}
-            {dash ? (dash.scope === 'nucleo' ? `Núcleo ${dash.nucleo.name}` : dash.nucleo.name) : `Núcleo ${user?.nucleo.name ?? ''}`}
+            {dash ? (dash.scope === 'nucleo' ? `Núcleo ${dash.nucleo.name}` : dash.nucleo.name) : user?.nucleo ? `Núcleo ${user.nucleo.name}` : 'Coordenação geral'}
           </Text>
         </View>
         <View style={styles.heroRow}>
@@ -786,7 +789,7 @@ export default function HomeScreen() {
                 onPress={() => setScopeOpen(true)}
                 scaleTo={0.95}
                 accessibilityRole="button"
-                accessibilityLabel={`Mostrando ${dash?.nucleo.name ?? user?.nucleo.name ?? ''}. Trocar de região ou núcleo`}
+                accessibilityLabel={`Mostrando ${dash?.nucleo.name ?? user?.nucleo?.name ?? ''}. Trocar de região ou núcleo`}
               >
                 <View style={styles.scopePill}>
                   <FrostGlass radius={23} />
@@ -796,7 +799,7 @@ export default function HomeScreen() {
                       {dash?.scope === 'all' ? 'Regiões' : dash?.scope === 'region' ? 'Região' : 'Núcleo'}
                     </Text>
                     <Text style={styles.scopeName} numberOfLines={1}>
-                      {dash?.nucleo.name ?? user?.nucleo.name ?? ''}
+                      {dash?.nucleo.name ?? user?.nucleo?.name ?? ''}
                     </Text>
                   </View>
                   <AppIcon name="chevron-down" size={16} color={colors.ink(0.7)} />
@@ -1169,6 +1172,9 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   barRight: { flexDirection: 'row', gap: spacing.sm },
   heroGreeting: {
     maxWidth: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     paddingHorizontal: 14,
     paddingVertical: 6,
     borderRadius: 16,
@@ -1176,7 +1182,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.ink(0.12),
   },
-  heroLabel: { fontFamily: fonts.medium, fontSize: 13, color: colors.ink(0.85) },
+  heroLabel: { flexShrink: 1, fontFamily: fonts.medium, fontSize: 13, color: colors.ink(0.85) },
   heroName: { fontFamily: fonts.semibold, color: colors.text },
   heroPill: {
     flexDirection: 'row',

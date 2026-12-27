@@ -11,6 +11,7 @@ import { plantsRouter } from './routes/plants';
 import { bugsRouter, dashboardRouter, preferencesRouter, uploadsRouter } from './routes/misc';
 import { statsRouter } from './routes/stats';
 import { nucleosRouter, regionsRouter } from './routes/regions';
+import { syncRouter } from './routes/sync';
 
 export const app = express();
 
@@ -34,6 +35,7 @@ app.use('/preferences', preferencesRouter);
 app.use('/bugs', bugsRouter);
 app.use('/dashboard', dashboardRouter);
 app.use('/stats', statsRouter); // dashboard web (somente leitura)
+app.use('/sync', syncRouter); // app: o que mudou no servidor desde a última sincronização
 app.use('/uploads', uploadsRouter);
 
 app.use((_req, res) => res.status(404).json({ message: 'Rota não encontrada' }));

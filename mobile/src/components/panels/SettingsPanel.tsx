@@ -4,19 +4,21 @@ import { GlassButton, GlassModal } from '@/components/glass';
 import { MapSheet } from '@/components/MapSheet';
 import { InfoTile, ProfileHeader, SectionTitle } from '@/components/profile/ProfileView';
 import { SheetChip } from '@/components/sheet';
+import { SyncModal, syncSummary } from '@/components/SyncStatus';
 import { ThemePicker } from '@/components/ThemePicker';
 import { Stepper } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { useSyncState } from '@/lib/sync';
 import { useFocusQuery } from '@/lib/useAsync';
 import { useTheme, useStyles } from '@/theme/ThemeProvider';
 import { brand, fonts, spacing, type as t, type Palette } from '@/theme/tokens';
 
-type ModalKind = 'period' | 'bug' | 'logout' | null;
+type ModalKind = 'period' | 'bug' | 'logout' | 'sync' | null;
 
 /**
  * Preferências num painel sobre o mapa, no mesmo estilo do Perfil: o topo do perfil (com "Ver perfil") e os
- * blocos de período de adubamento, reportar bug e sair, separados por seção.
+ * blocos de período de adubamento, sincronização, reportar bug e sair, separados por seção.
  */
 export function SettingsPanel({
   top,
@@ -35,6 +37,8 @@ export function SettingsPanel({
   const styles = useStyles(makeStyles);
   const { signOut, user, isCoordinator, isGeneral } = useAuth();
   const { colors } = useTheme();
+  const sync = useSyncState();
+  const syncInfo = syncSummary(sync);
   const [modal, setModal] = useState<ModalKind>(null);
   const [months, setMonths] = useState(3);
   const [bug, setBug] = useState('');
@@ -147,9 +151,15 @@ export function SettingsPanel({
         title="Sair"
         icon="log-out"
         iconColor={brand.danger}
-        description="Deseja realmente sair da aplicação?"
+        description={
+          sync.pending
+            ? `Ainda ${sync.pending === 1 ? 'há 1 alteração' : `há ${sync.pending} alterações`} deste celular sem enviar. Elas ficam guardadas e vão quando você entrar de novo com esta conta; se outra conta entrar neste celular, elas se perdem. Sair mesmo assim?`
+            : 'Deseja realmente sair da aplicação?'
+        }
         actions={actions('Sim', () => void signOut(), true)}
       />
+
+      <SyncModal visible={modal === 'sync'} onClose={close} />
     </>
   );
 
@@ -185,10 +195,15 @@ export function SettingsPanel({
             icon="map"
             color={colors.accentInk}
             label="Regiões e núcleos"
-            value={isGeneral ? 'Criar e editar regiões e núcleos' : `Núcleos da ${user?.nucleo.region?.label ?? 'sua região'}`}
+            value={isGeneral ? 'Criar e editar regiões e núcleos' : `Núcleos da ${user?.nucleo?.region?.label ?? 'sua região'}`}
             onPress={onRegions}
           />
         ) : null}
+      </View>
+
+      <View style={styles.section}>
+        <SectionTitle>Sincronização</SectionTitle>
+        <InfoTile icon={syncInfo.icon} color={syncInfo.color} label="Dados no servidor" value={syncInfo.text} onPress={() => setModal('sync')} />
       </View>
 
       <View style={styles.section}>

@@ -57,7 +57,7 @@ export function UserForm({
       .catch(() => {});
   }, []);
 
-  const nucleoName = nucleos.find((n) => n.id === form.nucleoId)?.name ?? initial?.nucleo.name;
+  const nucleoName = nucleos.find((n) => n.id === form.nucleoId)?.name ?? initial?.nucleo?.name;
 
   const submit = async () => {
     if (!initial && form.password.length < 6) return setError('A senha precisa ter pelo menos 6 caracteres');
@@ -115,9 +115,13 @@ export function UserForm({
             onChange={set('nucleoId')}
             placeholder="Selecione o núcleo"
             // O Coordenador Regional só escolhe núcleos da própria região
-            options={nucleos
-              .filter((n) => isGeneral || !me?.nucleo.region || n.region?.id === me.nucleo.region.id)
-              .map((n) => ({ value: n.id, label: n.name, description: n.region ? `${n.region.label} · ${n.region.name}` : undefined }))}
+            // O Coordenador Geral pode ficar sem núcleo
+            options={[
+              ...(form.role === 'COORDENADOR_GERAL' ? [{ value: '', label: 'Sem núcleo', description: 'Coordenação geral' }] : []),
+              ...nucleos
+                .filter((n) => isGeneral || !me?.nucleo?.region || n.region?.id === me.nucleo.region.id)
+                .map((n) => ({ value: n.id, label: n.name, description: n.region ? `${n.region.label} · ${n.region.name}` : undefined })),
+            ]}
           />
         </>
       ) : null}

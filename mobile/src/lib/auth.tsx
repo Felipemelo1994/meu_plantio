@@ -1,17 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import * as SecureStore from 'expo-secure-store';
-import { Platform } from 'react-native';
 import { api, setAuthToken, setUnauthorizedHandler, type User } from './api';
-
-const TOKEN_KEY = 'meuplantio.token';
-
-// SecureStore não existe na web; usa localStorage nesse caso.
-const storage = {
-  get: (k: string) => (Platform.OS === 'web' ? Promise.resolve(globalThis.localStorage?.getItem(k) ?? null) : SecureStore.getItemAsync(k)),
-  set: (k: string, v: string) =>
-    Platform.OS === 'web' ? Promise.resolve(globalThis.localStorage?.setItem(k, v)) : SecureStore.setItemAsync(k, v),
-  del: (k: string) => (Platform.OS === 'web' ? Promise.resolve(globalThis.localStorage?.removeItem(k)) : SecureStore.deleteItemAsync(k)),
-};
+import { useDataVersion } from './dataVersion';
+import { getMeta } from './local/db';
+import { setRemoteToken } from './remote';
+import { session } from './session';
+import { startSync, stopSync, syncNow } from './sync';
 
 interface AuthValue {
   user: User | null;
@@ -28,14 +21,20 @@ interface AuthValue {
 
 const AuthContext = createContext<AuthValue | null>(null);
 
+/**
+ * Sessão do app. Entrar e criar conta passam pelo servidor (sem internet, só o último usuário deste celular entra;
+ * ver local/service.ts). Com a sessão aberta, o sincronizador (sync.ts) envia e busca os dados.
+ */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
-  const applyUser = useCallback((u: User | null) => setUser(u), []);
+  const version = useDataVersion();
+  const signedIn = !!user;
 
   const signOut = useCallback(async () => {
+    stopSync();
+    await api.logout();
     setAuthToken(null);
-    await storage.del(TOKEN_KEY);
     setUser(null);
   }, []);
 
@@ -43,10 +42,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUnauthorizedHandler(() => void signOut());
     (async () => {
       try {
-        const token = await storage.get(TOKEN_KEY);
-        if (token) {
-          setAuthToken(token);
-          applyUser(await api.me());
+        const id = await session.userId();
+        if (id) {
+          setAuthToken(id);
+          setRemoteToken((await session.jwt()) || null);
+          setUser(await api.me());
+          startSync();
         }
       } catch {
         await signOut();
@@ -54,16 +55,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setLoading(false);
       }
     })();
-  }, [applyUser, signOut]);
+  }, [signOut]);
 
-  const persist = useCallback(
-    async ({ token, user: u }: { token: string; user: User }) => {
-      setAuthToken(token);
-      await storage.set(TOKEN_KEY, token);
-      applyUser(u);
-    },
-    [applyUser],
-  );
+  // A sincronização trouxe dados novos: o cargo ou o núcleo de quem está logado podem ter mudado
+  useEffect(() => {
+    if (!signedIn) return;
+    let alive = true;
+    api.me().then(
+      (u) => alive && setUser(u),
+      () => {},
+    );
+    return () => {
+      alive = false;
+    };
+  }, [version, signedIn]);
+
+  const begin = useCallback(async ({ token, user: u }: { token: string; user: User }) => {
+    setAuthToken(token);
+    setRemoteToken((await session.jwt()) || null);
+    // Primeira vez neste celular: espera os dados chegarem antes de abrir o app (erros ficam na tela de sincronização)
+    if (!(await getMeta('cursor'))) await syncNow().catch(() => {});
+    setUser(u);
+    startSync();
+  }, []);
 
   const value = useMemo<AuthValue>(
     () => ({
@@ -71,12 +85,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       isCoordinator: user?.role === 'COORDENADOR_GERAL' || user?.role === 'COORDENADOR_REGIONAL',
       isGeneral: user?.role === 'COORDENADOR_GERAL',
-      signIn: async (email, password) => persist(await api.login(email, password)),
-      signUp: async (body) => persist(await api.register(body)),
+      signIn: async (email, password) => begin(await api.login(email, password)),
+      signUp: async (body) => begin(await api.register(body)),
       signOut,
-      refresh: async () => applyUser(await api.me()),
+      refresh: async () => setUser(await api.me()),
     }),
-    [user, loading, persist, signOut, applyUser],
+    [user, loading, begin, signOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

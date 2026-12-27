@@ -37,8 +37,8 @@ export function ScopeSheet({ visible, onClose }: { visible: boolean; onClose: ()
   }, [visible]);
 
   if (!user) return null;
-  const own: ScopeSel = { kind: 'nucleo', id: user.nucleoId };
-  // Sem escolha guardada, vale o próprio núcleo
+  // Sem escolha guardada, vale o próprio núcleo (ou tudo, para o Coordenador Geral sem núcleo)
+  const own: ScopeSel = user.nucleoId ? { kind: 'nucleo', id: user.nucleoId } : { kind: 'all' };
   const active = scope ?? own;
   const choose = (sel: ScopeSel) => {
     setScope(user.id, same(sel, own) ? null : sel);

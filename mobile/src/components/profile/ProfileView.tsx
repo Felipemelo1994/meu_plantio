@@ -117,7 +117,7 @@ export function CoverHeader({
 /** Topo do perfil: foto, nome, núcleo, desde quando participa, cargo e e-mail (em linhas separadas, sem quebrar o e-mail). */
 export function ProfileHeader({ user, joined, action }: { user: User; joined?: Date | null; action?: ReactNode }) {
   const colors = useColors();
-  const meta: MetaItem[] = [{ icon: 'location', color: colors.accentInk, text: `Núcleo ${user.nucleo.name}` }];
+  const meta: MetaItem[] = [{ icon: 'location', color: colors.accentInk, text: user.nucleo ? `Núcleo ${user.nucleo.name}` : 'Coordenação geral' }];
   if (joined) meta.push({ icon: 'calendar', color: colors.vivid(brand.warning), text: `Desde ${MONTHS[joined.getMonth()]} ${joined.getFullYear()}` });
   return (
     <CoverHeader
@@ -205,7 +205,7 @@ function PersonalData({ user, joined }: { user: User; joined: Date | null }) {
         <InfoTile icon="mail" color={brand.sage} label="E-mail" value={user.email} />
         <View style={styles.cards}>
           <InfoTile icon={coordinator ? 'ribbon' : 'leaf'} color={brand.greenLight} label="Cargo" value={roleLabel[user.role]} half />
-          <InfoTile icon="location" color={colors.accentInk} label="Núcleo" value={user.nucleo.name} half />
+          <InfoTile icon="location" color={colors.accentInk} label="Núcleo" value={user.nucleo?.name ?? 'Coordenação geral'} half />
         </View>
         <InfoTile
           icon="calendar"

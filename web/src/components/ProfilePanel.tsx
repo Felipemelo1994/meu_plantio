@@ -79,7 +79,7 @@ export function ProfilePanel({ anchorRef, onClose }: { anchorRef: RefObject<HTML
 
       <div className="side-block">
         <p className="side-label">
-          {isGeneral ? 'Resumo de todas as regiões' : isCoordinator ? `Resumo da ${user.nucleo.region.label}` : 'Resumo do seu núcleo'}
+          {isGeneral ? 'Resumo de todas as regiões' : isCoordinator ? `Resumo da ${user.nucleo?.region.label ?? 'sua região'}` : 'Resumo do seu núcleo'}
         </p>
         <div className="profile-tiles">
           <ProfileTile icon={<PlantIcon size={18} />} label="Plantas ativas" value={value(totals?.activePlants)} />
@@ -113,21 +113,25 @@ export function ProfilePanel({ anchorRef, onClose }: { anchorRef: RefObject<HTML
             value={user.email}
             action={<CopyButton text={user.email} label="Copiar e-mail" />}
           />
-          <Link to={`/nucleos/${user.nucleoId}${query}`} className="side-row is-link" onClick={onClose}>
-            <RowIcon>
-              <MapPin size={18} />
-            </RowIcon>
-            <RowText
-              label="Núcleo"
-              value={user.nucleo.name}
-              sub={`${user.nucleo.region.label} · ${user.nucleo.region.name}${ownNucleo ? ` · adubar a cada ${plural(ownNucleo.fertilizationPeriodMonths, 'mês', 'meses')}` : ''}`}
-            />
-            <ChevronRight size={18} className="side-row-chevron" aria-hidden="true" />
-          </Link>
+          {user.nucleo ? (
+            <Link to={`/nucleos/${user.nucleoId}${query}`} className="side-row is-link" onClick={onClose}>
+              <RowIcon>
+                <MapPin size={18} />
+              </RowIcon>
+              <RowText
+                label="Núcleo"
+                value={user.nucleo.name}
+                sub={`${user.nucleo.region.label} · ${user.nucleo.region.name}${ownNucleo ? ` · adubar a cada ${plural(ownNucleo.fertilizationPeriodMonths, 'mês', 'meses')}` : ''}`}
+              />
+              <ChevronRight size={18} className="side-row-chevron" aria-hidden="true" />
+            </Link>
+          ) : (
+            <SideRow icon={<MapPin size={18} />} label="Núcleo" value="Coordenação geral" sub="Sem núcleo próprio" />
+          )}
           <SideRow
             icon={<ShieldCheck size={18} />}
             label="Acesso"
-            value={isGeneral ? 'Todas as regiões e núcleos' : isCoordinator ? `Núcleos da ${user.nucleo.region.label}` : 'Só o seu núcleo'}
+            value={isGeneral ? 'Todas as regiões e núcleos' : isCoordinator ? `Núcleos da ${user.nucleo?.region.label ?? 'sua região'}` : 'Só o seu núcleo'}
             sub="Somente leitura no dashboard"
           />
           <SideRow
