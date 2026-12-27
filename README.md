@@ -7,7 +7,7 @@ App para gestão de plantios por núcleo: cadastro de plantas com foto e localiz
 ```
 meuplantio/
 ├── backend/            API REST · Node 22 + Express 5 + Drizzle ORM + PostgreSQL
-├── mobile/             App · React Native 0.88 + Expo SDK 58 + Expo Router · dados no próprio celular (SQLite)
+├── mobile/             App · React Native 0.88 + Expo SDK 58 + Expo Router · funciona offline (SQLite) e sincroniza com a API
 └── docker-compose.yml  db (Postgres) · api · mobile (Metro bundler)
 ```
 
@@ -53,7 +53,7 @@ Os tokens (cores `#077E41`, `#23A763 → #026B35`, `#94BF9D`, `#EFA000`, `#FF6F6
 
 ## Rodando com Docker
 
-Pré-requisitos: Docker + Docker Compose, e o app **Expo Go** no celular (na mesma rede Wi-Fi do computador).
+Pré-requisitos: Docker + Docker Compose, e um *development build* do app no celular (na mesma rede Wi-Fi do computador; o app não roda no Expo Go, veja abaixo).
 
 ```bash
 cp .env.example .env
@@ -65,10 +65,10 @@ docker compose up --build
 | Serviço | Porta | Observação |
 |---|---|---|
 | `db` | 5432 | PostgreSQL 16, dados no volume `db-data` |
-| `api` | 3333 | Aplica as migrações e o seed (dados de exemplo) ao subir |
+| `api` | 3333 | Aplica as migrações ao subir e, com o banco vazio, cria só o Coordenador Geral (`ADMIN_*` do `.env`) |
 | `mobile` | 8081 | Servidor do Expo; escaneie o QR Code que aparece no log (`docker compose logs -f mobile`) |
 
-**Login de exemplo:** `felipe@meuplantio.app` / `123456` (Coordenador Geral). Monitores: `andre@`, `lucas@`, `julio@`, `julia@meuplantio.app`, todos com a senha `123456`.
+**Primeiro acesso:** entre com `ADMIN_EMAIL` / `ADMIN_PASSWORD` do `.env` (Coordenador Geral, sem núcleo) e cadastre as regiões, os núcleos e as pessoas. Para ter **dados de exemplo** em desenvolvimento, rode `npm run seed:demo` em `backend/` com o banco vazio: login `felipe@meuplantio.app` / `123456` (Coordenador Geral) e os monitores `andre@`, `lucas@`, `julio@`, `julia@meuplantio.app`, todos com a senha `123456`.
 
 > O app em si roda no celular ou no emulador; o container `mobile` só serve o JavaScript (Metro). Se o celular não estiver na mesma rede, troque `--lan` por `--tunnel` no `mobile/Dockerfile`.
 
@@ -80,7 +80,9 @@ docker compose up --build
 cd backend
 npm install
 export DATABASE_URL=postgres://meuplantio:meuplantio@localhost:5432/meuplantio
-npm run db:migrate && npm run seed
+npm run db:migrate
+ADMIN_EMAIL=voce@exemplo.com ADMIN_PASSWORD=uma-senha npm run seed   # só o Coordenador Geral
+# ou: npm run seed:demo    (dados de exemplo)
 npm run dev                # http://localhost:3333
 
 # App
@@ -89,24 +91,29 @@ npm install
 EXPO_PUBLIC_API_URL=http://SEU_IP:3333 npx expo start
 ```
 
-## App no celular: dados locais e APK
+## App no celular: offline e sincronização
 
-O app **não usa o servidor**: tudo fica no armazenamento interno do celular, num banco SQLite (`mobile/src/lib/local`), com as fotos na pasta do app. Funciona sem internet, exceto o fundo do mapa. As regras são as mesmas da API: cargos, permissões, status de adubamento e estatísticas. A API e a versão web continuam existindo para o computador, mas os dados do celular são separados dos dela.
+O app grava tudo primeiro no próprio celular, num banco SQLite (`mobile/src/lib/local`), com as fotos na pasta do app, e **funciona sem internet** (exceto o fundo do mapa). Cada alteração entra numa fila e é enviada para a API sozinha quando há conexão: ao entrar, ao voltar para o app, logo depois de cada alteração e a cada 5 minutos. Sem conexão e com pendências, o app tenta de novo a cada 30 segundos. Depois de enviar, ele busca o que mudou no servidor (o que o site e os outros celulares fizeram). O servidor é a fonte da verdade, com as mesmas regras de cargos e permissões.
 
-Na primeira abertura, o app copia para o celular os dados que foram exportados do banco do computador. Para gerar o APK:
+- **Funciona sem internet:** plantas (cadastrar, editar, adubar, finalizar, remover, foto), regiões, núcleos e plantios (inclusive desenhar áreas), período de adubamento, tema e reportar bug.
+- **Precisa de internet:** o primeiro login no celular, criar conta e gerenciar pessoas (criar, editar, remover, trocar senha). Depois do primeiro login, o **último usuário** que entrou no celular consegue entrar sem internet, com a mesma senha.
+- **Conflitos:** se duas pessoas editarem a mesma planta, vale o último envio, campo a campo.
+- **Recusas:** se o servidor recusar uma alteração (por exemplo, um nome de núcleo repetido), ela aparece em **Preferências → Sincronização** com o motivo, e o app volta ao estado do servidor.
+- **Onde ver:** Preferências → Sincronização mostra o que aguarda envio, a última sincronização e as falhas, com o botão "Sincronizar agora". Uma nuvem aparece no topo do Início quando há pendências ou não há conexão.
+- **Sair** mantém a fila: a mesma conta entra de novo e envia. Se **outra conta** entrar no celular, a cópia local, inclusive o que não foi enviado, é apagada.
+
+O endereço da API entra no build, pela variável `EXPO_PUBLIC_API_URL`. Para gerar o APK:
 
 ```bash
-docker compose up -d db api          # o banco de onde os dados são copiados
 cd mobile
-npm run seed:export                  # gera src/lib/local/seedData.ts (dados pessoais: fora do git)
+echo "EXPO_PUBLIC_API_URL=https://seu-dominio/api" > .env.local   # fora do git
 npx expo prebuild --platform android --clean
 cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
-- O login é o mesmo do banco exportado. No primeiro login, a senha é convertida para o formato local.
-- Os dados copiados entram **só na primeira abertura**. Reinstalar o APK por cima (`adb install -r`) mantém os dados do celular. Para começar de novo com uma cópia nova, desinstale o app antes.
-- **Mapas:** MapLibre com o mapa do OpenFreeMap, sem chave nem conta, o mesmo da versão web. Ele usa código nativo, por isso o app **não roda mais no Expo Go**: use o APK ou um *development build* (`npx expo run:android`).
+- Ao atualizar de uma versão antiga do app, o banco do celular é recriado vazio e passa a vir do servidor.
+- **Mapas:** MapLibre com o mapa do OpenFreeMap, sem chave nem conta, o mesmo da versão web. Ele usa código nativo, por isso o app **não roda no Expo Go**: use o APK ou um *development build* (`npx expo run:android`).
 - O APK sai assinado com a chave de debug, o que basta para instalar no próprio celular. Para a Play Store, configure uma chave de release.
 
 ## API
@@ -132,13 +139,16 @@ Todas as rotas, exceto `/auth/*`, `/nucleos` e `/health`, exigem `Authorization:
 | POST · PATCH/DELETE | `/nucleos` · `/nucleos/:id` | Criar / editar / remover núcleo (Geral: qualquer região; Regional: a própria; só remove núcleo vazio). Aceita `area` (obrigatória ao criar) e `plantios` (lista completa: sem `id` cria, os que faltam são removidos) |
 | GET/POST | `/regions` | Regiões visíveis com os núcleos / criar região (Geral) |
 | PATCH/DELETE | `/regions/:id` | Editar / remover região (Geral; só remove região sem núcleos) |
+| GET | `/sync/pull?since=<cursor>` | O que mudou no escopo do usuário desde o cursor (`since=0`: tudo), os ids apagados, o novo cursor e um token renovado. Usado pelo app |
+
+As rotas de criação aceitam um `id` UUID opcional, gerado pelo app offline. POST, PATCH, PUT e DELETE aceitam o cabeçalho `Idempotency-Key`: repetir a mesma chave devolve a resposta guardada, sem repetir a ação.
 | GET | `/stats/overview` · `/stats/nucleos/:id` · `/stats/plants/:id` | Estatísticas do dashboard web (`?months=`, `?tz=`, `?region=`) |
 
 ### Testes
 
 ```bash
 cd backend
-npm test        # requer DATABASE_URL apontando para um banco com migrações + seed
+npm test        # requer DATABASE_URL apontando para um banco com migrações + seed:demo (use um banco só de testes)
 ```
 
 ## Scripts úteis

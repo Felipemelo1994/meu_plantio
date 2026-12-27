@@ -18,12 +18,12 @@ flowchart LR
     UP[[volume uploads]]
   end
   APP -- baixa o bundle JS --> METRO
-  APP -- REST + JWT --> API
+  APP -- sincroniza: REST + JWT --> API
   API -- Drizzle ORM --> DB
   API -- grava / serve /uploads --> UP
 ```
 
-> **Atualização:** o app mobile agora guarda os dados **no próprio celular** (SQLite) e não chama mais a API; veja a seção 4.2. O diagrama e a seção 3 descrevem a API, que continua sendo usada pela versão web.
+> O app grava tudo primeiro **no próprio celular** (SQLite) e funciona sem internet; quando há conexão, ele envia a fila de alterações e busca as novidades na API (seções 3.8 e 4.2). O site usa a API direto. O servidor é a fonte da verdade.
 
 - O **app roda no celular** (ou emulador). O container `mobile` só entrega o JavaScript pelo Metro.
 - O celular precisa alcançar a API e o Metro pelo **IP da máquina na rede local** (`HOST_IP` no `.env`). Esse IP entra em:
@@ -37,7 +37,7 @@ flowchart LR
 
 1. **`db`**: fica saudável quando `pg_isready` responde.
 2. **`api`**: espera o `db`. O [backend/Dockerfile](backend/Dockerfile) compila o TypeScript em um estágio de build e, ao iniciar, executa:
-   `db:migrate:prod` (aplica as migrações em `backend/drizzle/`) → `seed:prod` (só insere dados se a tabela `users` estiver vazia) → `npm start`.
+   `db:migrate:prod` (aplica as migrações em `backend/drizzle/`) → `seed:prod` (com a tabela `users` vazia, cria só o Coordenador Geral com `ADMIN_NAME`, `ADMIN_EMAIL` e `ADMIN_PASSWORD`) → `npm start`.
    Fica saudável quando `GET /health` (que faz `SELECT 1`) responde.
 3. **`mobile`**: espera a `api` e roda `expo start --lan`. A pasta `./mobile` é montada no container, então editar o código na máquina recarrega o app na hora. O `node_modules` fica em um volume separado.
 
@@ -56,17 +56,21 @@ backend/src/
 │   ├── schema.ts        tabelas, enums e relações (fonte da verdade do banco)
 │   ├── index.ts         Pool do pg + instância do Drizzle
 │   ├── migrate.ts       aplica as migrações de backend/drizzle/
-│   └── seed.ts          dados de exemplo (núcleos, usuários, plantas)
+│   ├── seed.ts          banco vazio: cria só o Coordenador Geral (ADMIN_*)
+│   └── seedDemo.ts      dados de exemplo (núcleos, usuários, plantas), para desenvolvimento e testes
 ├── lib/
 │   ├── env.ts           variáveis de ambiente com valores padrão
 │   ├── errors.ts        HttpError + errorHandler global
 │   └── fertilization.ts regra do status de adubamento
-├── middleware/auth.ts   JWT: assinar, validar, exigir cargo
+├── middleware/
+│   ├── auth.ts          JWT: assinar, validar, exigir cargo
+│   └── idempotency.ts   Idempotency-Key: reenviar o mesmo pedido não repete a ação
 └── routes/
     ├── auth.ts          /auth/login, /auth/register, /auth/me
     ├── users.ts         /users (CRUD)
     ├── plants.ts        /plants (CRUD, adubamento, finalizar)
-    └── misc.ts          /nucleos, /preferences, /bugs, /dashboard, /uploads
+    ├── misc.ts          /nucleos, /preferences, /bugs, /dashboard, /uploads
+    └── sync.ts          /sync/pull (o que mudou desde a última sincronização do app)
 ```
 
 ### 3.2 Caminho de uma requisição
@@ -92,11 +96,13 @@ Todo corpo de requisição passa por um schema **Zod** declarado na própria rot
 
 [middleware/auth.ts](backend/src/middleware/auth.ts):
 
-- No login ou cadastro, a API assina um **JWT** com `{ id, role, nucleoId }`, válido por 7 dias (`JWT_EXPIRES_IN`).
+- No login ou cadastro, a API assina um **JWT** com `{ id, role, nucleoId }`, válido por 30 dias (`JWT_EXPIRES_IN`). Cada sincronização do app devolve um token novo, então só quem passa 30 dias sem internet precisa entrar de novo.
 - `requireAuth` lê `Authorization: Bearer <token>`, valida e busca no banco o cargo e o núcleo **atuais** da pessoa (se um coordenador mudar o cargo ou o núcleo de alguém, vale na hora, sem novo login) e coloca em `req.user`.
 - `requireRole('COORDENADOR_GERAL', 'COORDENADOR_REGIONAL')` bloqueia com 403 quem não tem um dos cargos.
 - [lib/scope.ts](backend/src/lib/scope.ts) diz o que cada cargo enxerga: Geral, tudo; Regional, os núcleos da região do núcleo dele; Monitor, o próprio núcleo.
 - `currentUser(req)` devolve o usuário logado já tipado.
+- O **Coordenador Geral pode não ter núcleo** (é assim que o banco começa). `ownNucleo(user)` devolve o núcleo do usuário ou responde 400 "Escolha o seu núcleo no perfil para fazer isso": vale para o que depende de núcleo, como cadastrar plantas e mudar o período de adubamento. Os outros cargos sempre têm núcleo.
+- Depois do login, `requireAuth` passa pelo [middleware de idempotência](backend/src/middleware/idempotency.ts): um POST, PATCH, PUT ou DELETE com o cabeçalho `Idempotency-Key` reserva a chave em `sync_requests` (por usuário) antes de rodar e guarda a resposta antes de enviá-la, por 60 dias. Se a mesma chave chegar de novo, a API devolve a resposta guardada, com `Idempotent-Replay: true`, sem repetir a ação; se o primeiro pedido ainda estiver rodando, responde 503 (tente de novo), em vez de rodar os dois juntos. Uma reserva sem resposta há mais de 2 minutos (a API caiu no meio) é liberada. Erros 5xx, 401, 408 e 429 liberam a chave, para o pedido poder ser tentado de novo.
 
 **Todas as consultas de plantas e do dashboard do app ficam presas ao núcleo do usuário**: não há como pedir plantas de outro núcleo. As estatísticas web (`/stats`) seguem o escopo do cargo.
 
@@ -158,7 +164,7 @@ erDiagram
     text password_hash "bcrypt"
     enum role "COORDENADOR_GERAL | COORDENADOR_REGIONAL | MONITOR"
     enum theme "CLARO | ESCURO"
-    uuid nucleo_id FK
+    uuid nucleo_id FK "nulo só para o Coordenador Geral"
   }
   plants {
     uuid id
@@ -192,6 +198,7 @@ Pontos importantes:
 - O **período de adubamento é do núcleo**, não da planta. Mudar o período em Preferências muda o status de todas as plantas do núcleo.
 - **Finalizar** uma planta não apaga nada: o `status` muda para `FINALIZADA` e o motivo é gravado. A planta sai da lista padrão (`includeFinished=true` traz de volta) e o histórico continua no banco.
 - **Remover** uma planta apaga também os adubamentos (`on delete cascade`).
+- **Ids gerados no app**: as rotas de criação (`POST /plants`, `/plants/:id/fertilizations`, `/regions`, `/nucleos`, `/bugs` e os plantios dentro de `/nucleos`) aceitam um `id` UUID opcional. O app cria o registro offline já com o id definitivo.
 - **Plantios** são áreas desenhadas dentro (ou fora) do núcleo. O `plantio_id` da planta não é escolhido por ninguém: [lib/plantios.ts](backend/src/lib/plantios.ts) procura o plantio cuja área contém a latitude e longitude da planta ([lib/geo.ts](backend/src/lib/geo.ts), ponto no polígono). Isso é refeito ao criar ou mover uma planta e ao salvar os plantios do núcleo (`PATCH /nucleos/:id` com a lista completa).
 
 ### 3.5 A regra central: status de adubamento
@@ -226,8 +233,18 @@ Quem usa o cálculo:
 ### 3.7 Banco: migrações, seed e testes
 
 - Ao alterar `schema.ts`, rode `npm run db:generate`: o drizzle-kit cria um SQL novo em `backend/drizzle/`. `npm run db:migrate` aplica as migrações pendentes.
-- O [seed](backend/src/db/seed.ts) cria a 2ª Região (Amazonas) com 4 núcleos, a 3ª Região (Porto Velho) ainda vazia, 1 Coordenador Geral e 4 monitores (senha `123456`), além de 4 plantas no Jardim do Norte com históricos diferentes, para que o dashboard já mostre os três status.
-- Os [testes](backend/test/api.test.ts) usam o runner nativo do Node (`node --test`). Eles testam o `computeStatus` de forma isolada e a API de ponta a ponta (login, dashboard, CRUD de plantas, permissões, erros) contra um banco **com o seed aplicado**.
+- O [seed](backend/src/db/seed.ts) (`npm run seed`, e `seed:prod` no Docker) só age com o banco vazio: cria o Coordenador Geral, sem núcleo, com `ADMIN_NAME`, `ADMIN_EMAIL` e `ADMIN_PASSWORD` (mínimo de 6 caracteres). Sem essas variáveis, avisa e não cria ninguém. Regiões, núcleos e pessoas são cadastrados depois, pelo app ou pelo site.
+- Os [dados de exemplo](backend/src/db/seedDemo.ts) (`npm run seed:demo`) criam a 2ª Região (Amazonas) com 4 núcleos, a 3ª Região (Porto Velho) ainda vazia, 1 Coordenador Geral e 4 monitores (senha `123456`), além de 4 plantas no Jardim do Norte com históricos diferentes, para que o dashboard já mostre os três status.
+- Os [testes](backend/test/api.test.ts) usam o runner nativo do Node (`node --test`). Eles testam o `computeStatus` de forma isolada e a API de ponta a ponta (login, dashboard, CRUD de plantas, permissões, erros) contra um banco **com os dados de exemplo** (`seed:demo`). Os de [sincronização](backend/test/sync.test.ts) conferem o pull por cargo, o cursor, as exclusões, os ids do app e a idempotência.
+
+### 3.8 Sincronização com o app
+
+O app trabalha offline e conversa com a API por dois caminhos: **envia** cada alteração pelas rotas de sempre (com `Idempotency-Key` e os ids gerados no celular) e **busca** o que mudou em `GET /sync/pull?since=<cursor>` ([routes/sync.ts](backend/src/routes/sync.ts)).
+
+- **Sequência global**: `regions`, `nucleos`, `plantios`, `users`, `plants` e `fertilizations` têm a coluna `sync_seq`. Um trigger a preenche com `nextval('sync_seq')` em todo INSERT e UPDATE, inclusive os feitos pelo site. Antes disso, um trigger por comando pega `pg_advisory_xact_lock`, para que a ordem da sequência seja a ordem dos commits e o pull nunca pule uma linha que ainda estava sendo gravada.
+- **Exclusões**: um trigger `AFTER DELETE` registra cada linha apagada em `sync_deletions`, inclusive as apagadas em cascata (planta → adubamentos). A migração é [0004_sync.sql](backend/drizzle/0004_sync.sql).
+- **Pull**: roda numa transação `REPEATABLE READ` e devolve, no escopo do cargo (Geral: tudo; Regional e Monitor: a região, os núcleos e as pessoas da região, e as plantas do núcleo ou da região), as linhas com `sync_seq > since` e os ids apagados desde então. Com `since=0` vem tudo. Também devolve o novo `cursor`, uma `scopeKey` (cargo + núcleo + região; se mudar, o app busca tudo de novo) e um token renovado. `password_hash` nunca vai.
+- **Conflitos**: vale o último envio, campo a campo, porque o app manda no PATCH só os campos alterados.
 
 ---
 
@@ -280,19 +297,30 @@ O layout raiz mantém a splash screen até as fontes carregarem e a sessão salv
 - **No "puxar para atualizar"**, a mesma flor (`LogoBloom`, em [splash/LogoParts.tsx](mobile/src/components/splash/LogoParts.tsx)) se forma conforme o dedo desce e gira enquanto atualiza.
 - **No site**, é o `LogoLoader` ([web/src/components/LogoLoader.tsx](web/src/components/LogoLoader.tsx)), feito só com CSS: aparece nos carregamentos, no botão de atualizar e nos botões de entrar, salvar e remover. Com "reduzir movimento", o logo aparece pronto e parado.
 
-### 4.2 Dados locais — [lib/api.ts](mobile/src/lib/api.ts) e [lib/local](mobile/src/lib/local)
+### 4.2 Dados no celular e sincronização — [lib/api.ts](mobile/src/lib/api.ts), [lib/local](mobile/src/lib/local) e [lib/sync.ts](mobile/src/lib/sync.ts)
 
-- O objeto **`api`** tem as mesmas funções e os mesmos tipos de quando o app falava com a API, então as telas não mudaram. Por trás, ele chama [local/service.ts](mobile/src/lib/local/service.ts), que repete as regras do back-end: permissões por cargo, validações, status de adubamento, dashboard e estatísticas.
-- **Banco**: [local/db.ts](mobile/src/lib/local/db.ts) abre o SQLite `meuplantio.db` (`expo-sqlite`) e cria as mesmas tabelas do Postgres (`ufs` e as áreas são guardados como texto JSON). Bancos de versões anteriores ganham as colunas novas (`nucleos.area`, `plants.plantio_id`) na abertura, sem perder dados. Na primeira abertura, ele importa `seedData.ts`, gerado por `npm run seed:export` a partir do banco do computador, e marca `meta.seeded`.
-- **Fotos**: o `upload` copia a imagem da câmera ou da galeria para a pasta `photos/` do app (`expo-file-system`) e devolve o endereço `file://`. Uma foto substituída, ou cuja planta ou pessoa foi removida, é apagada da pasta.
-- **Senhas**: as que vieram do servidor estão em bcrypt (`bcryptjs`) e são convertidas para SHA-256 com sal no primeiro login. As senhas novas já são gravadas nesse formato.
+O app é **offline primeiro**: as telas leem e gravam no SQLite do celular, sem esperar a rede, e a sincronização com a API acontece por trás.
+
+- O objeto **`api`** tem as mesmas funções e os mesmos tipos de quando o app falava direto com a API, então as telas não mudaram. Por trás, ele chama [local/service.ts](mobile/src/lib/local/service.ts), que repete as regras do back-end (permissões por cargo, validações, status de adubamento, dashboard e estatísticas) para a resposta sair na hora, mesmo sem internet.
+- **Banco**: [local/db.ts](mobile/src/lib/local/db.ts) abre o SQLite `meuplantio.db` (`expo-sqlite`) com as mesmas tabelas do Postgres (`ufs` e as áreas como texto JSON; sem `password_hash`). Além delas: `outbox` (fila de envio), `uploads` (foto do celular → endereço no servidor), `sync_failures` (alterações recusadas) e `meta` (`cursor`, `scopeKey`, `owner`, última sincronização). O esquema tem versão (`meta.schema`); um banco de versão anterior é recriado vazio e preenchido pelo servidor.
+- **Fila de envio** ([local/outbox.ts](mobile/src/lib/local/outbox.ts)): cada função que grava, depois de gravar no celular, põe na fila o mesmo pedido que a API entende, com o id já gerado no celular. Por exemplo, `createPlant` → `POST /plants`, `fertilize` → `POST /plants/:id/fertilizations`, `updateNucleo` → `PATCH /nucleos/:id` com os plantios, `setTheme` → `PUT /preferences/theme`. Nas edições, vão só os campos alterados. Uma trava (`exclusive`) faz as gravações da pessoa e as do servidor acontecerem uma de cada vez.
+- **Só com internet**: entrar, criar conta e gerenciar pessoas (criar, editar, remover e trocar senha) chamam a API direto ([remote.ts](mobile/src/lib/remote.ts)) e depois gravam a resposta no celular. Sem conexão, a mensagem diz que é preciso internet.
+- **Sincronizador** ([sync.ts](mobile/src/lib/sync.ts)): roda ao entrar, ao voltar para o app, 1,5 s depois de cada alteração, a cada 5 minutos com o app aberto e, sem conexão e com pendências, a cada 30 segundos. Cada rodada:
+  1. **Envia** a fila na ordem, com `Idempotency-Key` = id da operação. Fotos `file://` sobem antes para `/uploads` ([local/photos.ts](mobile/src/lib/local/photos.ts)), e o pedido leva o endereço no servidor; no celular continua valendo o arquivo local. Sem rede ou servidor fora do ar, para e tenta depois. Um erro do próprio app ao montar o pedido também para a fila (aparece como erro, com nova tentativa em 2 minutos), sem descartar a alteração. Se a API recusar (4xx), a operação sai da fila e vai para `sync_failures`, e a rodada busca tudo de novo. Com 401, pede para entrar de novo, sem perder a fila.
+  2. **Busca** `/sync/pull?since=<cursor>` (tudo, na primeira vez, depois de uma recusa ou se a `scopeKey` mudou) e grava numa transação, sem sobrescrever as linhas que ainda têm alteração na fila. Na busca completa, o que sumiu do servidor some do celular; na incremental, saem os ids apagados. Linhas que ficaram sem pai saem no fim. Se uma linha local tiver o mesmo número de região ou nome de núcleo de uma que veio do servidor, com outro id (por exemplo, criada aqui e recusada), ela sai: o servidor prevalece.
+  3. Guarda o token renovado e avisa as telas (`bumpDataVersion`), que recarregam sozinhas.
+- **Situação**: `useSyncState()` dá a situação (`idle`, `syncing`, `offline`, `auth`, `error`), as pendências, as falhas e a última sincronização. Aparece em Preferências → Sincronização ([SyncStatus.tsx](mobile/src/components/SyncStatus.tsx)), com "Sincronizar agora", e como uma nuvem no topo do Início quando há pendências ou não há conexão.
+- **Endereço da API**: `EXPO_PUBLIC_API_URL`, definido no build (por exemplo, em `mobile/.env.local`, fora do git).
+- **Fotos**: o `upload` copia a imagem da câmera ou da galeria para a pasta `photos/` do app (`expo-file-system`) e devolve o endereço `file://`. Uma foto substituída, ou cuja planta ou pessoa foi removida, é apagada da pasta. Fotos que vêm do servidor são mostradas pelo endereço dele.
 - **Erros** continuam como `ApiError(status, message)`, com as mesmas mensagens da API. Por exemplo, nome repetido dá 409 e falta de permissão dá 403.
 
-### 4.3 Sessão — [lib/auth.tsx](mobile/src/lib/auth.tsx)
+### 4.3 Sessão — [lib/auth.tsx](mobile/src/lib/auth.tsx) e [lib/session.ts](mobile/src/lib/session.ts)
 
-- O "token" é o **id do usuário logado**. Ele fica no **SecureStore** (no `localStorage` quando roda na web), na chave `meuplantio.token`, e cada chamada relê o cargo e o núcleo no banco local.
-- Quando o app abre, o `AuthProvider` lê o token salvo e chama `/auth/me`. Se a chamada der certo, o usuário entra direto. Se falhar, a sessão é limpa.
-- `signIn` e `signUp` salvam o token e o usuário. `signOut` apaga os dois.
+- O SecureStore (o `localStorage` quando roda na web) guarda o **id do usuário logado** (`meuplantio.token`), o **JWT da API** (`meuplantio.jwt`, renovado a cada sincronização) e, para entrar sem internet, o e-mail e um **hash da senha** (SHA-256 com sal) do último usuário que entrou (`meuplantio.offline`). Cada chamada local relê o cargo e o núcleo no banco do celular.
+- `signIn` e `signUp` vão ao servidor. Se a conta for outra que não a dona da cópia local (`meta.owner`), a cópia anterior é apagada. No primeiro login no celular, o app espera a primeira sincronização antes de abrir.
+- **Sem internet**, só entra o último usuário que entrou no celular, com a mesma senha. O login espera o servidor por até 8 segundos antes de usar a cópia do celular. A senha fica só na memória enquanto o app estiver aberto: quando a conexão volta, o app entra no servidor sozinho e envia a fila.
+- Quando o app abre, o `AuthProvider` lê a sessão salva e o usuário no banco local e liga a sincronização. Se der errado, a sessão é limpa. Quando a sincronização traz dados novos, ele relê o usuário (o cargo ou o núcleo podem ter mudado).
+- `signOut` desliga a sincronização e apaga a sessão; a fila e a cópia local ficam para a mesma conta. A confirmação de saída avisa quando ainda há alterações sem enviar.
 - O tema escolhido pelo usuário (`CLARO`/`ESCURO`) é aplicado no [ThemeProvider](mobile/src/theme/ThemeProvider.tsx) assim que o usuário carrega. Antes do login, o app segue o tema do sistema.
 - `isCoordinator` define o que aparece na interface (ex.: botão de criar usuário). A permissão de verdade é sempre checada pela API.
 
@@ -302,6 +330,8 @@ As telas usam `useFocusQuery(fn, key)`, que:
 
 - carrega os dados **sempre que a tela ganha foco**, por isso a lista já aparece atualizada ao voltar de uma edição;
 - carrega de novo quando `key` muda (ex.: texto da busca);
+- recarrega sem mostrar carregamento quando a sincronização traz dados novos (`useDataVersion`, em [lib/dataVersion.ts](mobile/src/lib/dataVersion.ts));
+- no "puxar para atualizar" (`reload`), sincroniza antes, esperando no máximo 4 segundos (depois disso a tela se atualiza sozinha quando a sincronização terminar);
 - devolve `data`, `error`, `loading`, `refreshing` e `reload` (usado no "puxar para atualizar").
 
 Não há cache global (Redux, React Query etc.): cada tela busca seus próprios dados.
@@ -343,22 +373,22 @@ Todos os componentes visuais partem de `components/glass/GlassSurface`, que esco
 **Login**
 1. `login.tsx` → `useAuth().signIn(email, senha)` → `POST /auth/login`.
 2. A API busca o usuário pelo e-mail, compara a senha com bcrypt e devolve `{ token, user }`.
-3. O app salva o token no SecureStore e aplica o tema. O `(auth)/_layout` vê o `user` e redireciona para `/`.
+3. O app grava o usuário no banco local, guarda o JWT e o hash da senha no SecureStore e, se for o primeiro login no celular, espera a primeira sincronização. O `(auth)/_layout` vê o `user` e redireciona para `/`.
+4. Sem internet, `login` confere a senha com o hash guardado do último usuário e entra com a cópia local.
 
-**Cadastrar planta**
-1. `plant/new` → `PlantForm`: o usuário preenche os dados, escolhe a foto e captura o GPS.
-2. Se houver foto: `POST /uploads` (multipart) → `{ url }`.
-3. `POST /plants` com `photoUrl`, coordenadas e, se marcado "Adubada", `initialFertilization`.
-4. A API insere a planta e o adubamento em uma transação e devolve a planta serializada, já com o status.
-5. O app troca a tela por `/plant/[id]` com `router.replace`, então "voltar" não reabre o formulário.
+**Cadastrar planta (com ou sem internet)**
+1. `PlantForm`: o usuário preenche os dados, escolhe a foto e captura o GPS. A foto é copiada para a pasta do app.
+2. `api.createPlant` grava a planta (e, se marcado "Adubada", o primeiro adubamento) no SQLite, com ids gerados no celular, e põe `POST /plants` na fila. A tela já mostra a planta, com o status calculado no celular.
+3. Com internet, o sincronizador sobe a foto para `/uploads`, envia `POST /plants` com o endereço da foto e a mesma `Idempotency-Key` (se a resposta se perder, o reenvio não duplica) e busca as novidades.
+4. A API insere a planta e o adubamento numa transação; o trigger marca a linha com um novo `sync_seq`, e o site e os outros celulares a recebem no próximo pull.
 
 **Registrar adubamento**
-1. Modal na tela da planta → `POST /plants/:id/fertilizations` `{ type, date? }`.
-2. A API recusa se a planta estiver finalizada, insere o registro e devolve a planta com o novo status e o novo vencimento.
+1. Modal na tela da planta → `api.fertilize`: recusa se a planta estiver finalizada, grava o adubamento no celular e põe `POST /plants/:id/fertilizations` `{ id, type, date }` na fila.
+2. Ao enviar, a API confere de novo e grava; o status e o vencimento são recalculados nos dois lados.
 
 **Escanear QR**
 1. A aba `scan` liga a câmera, lê `meuplantio://plant/<uuid>` e extrai o id.
-2. `router.push('/plant/<id>')` → `GET /plants/:id`. Se a planta for de outro núcleo, a API responde 404 e a tela mostra o erro.
+2. Abre a planta pelo banco do celular. Se ela não estiver no que a pessoa vê, a tela mostra o erro.
 
 ---
 
@@ -370,7 +400,9 @@ Itens encontrados na análise do código. Nenhum foi alterado; avalie se o compo
 - **Qualquer cargo altera o período do núcleo**: `PUT /preferences/fertilization-period` não exige coordenador, então um monitor muda o período, e com ele o status, de todas as plantas do núcleo.
 - **O filtro por status roda em memória**: `?fertilizationStatus=` carrega todas as plantas do núcleo antes de filtrar. Funciona bem com poucos registros, mas fica lento com muitos.
 - **Segredo do JWT**: fora de produção, `JWT_SECRET` tem o valor padrão `dev-secret-change-me`. Defina um valor próprio no `.env` antes de publicar.
-- **Fotos ficam no disco do container**: elas usam o volume `uploads` e as URLs gravadas no banco incluem o `HOST_IP`. Se o IP da máquina mudar, as fotos antigas deixam de carregar no app.
+- **Fotos ficam no disco do container**: elas usam o volume `uploads` e as URLs gravadas no banco incluem o `PUBLIC_URL` (ou o `HOST_IP`). Se o endereço mudar, as fotos antigas deixam de carregar.
+- **Trocar de conta no celular apaga o que não foi enviado**: a cópia local é de uma conta só. Se outra conta entrar, a cópia anterior, inclusive a fila, é apagada. A confirmação de saída avisa quando há pendências.
+- **Login sem internet só para o último usuário**: quem nunca entrou naquele celular precisa de internet no primeiro acesso.
 
 ---
 
@@ -380,9 +412,11 @@ Itens encontrados na análise do código. Nenhum foi alterado; avalie se o compo
 |---|---|
 | Adicionar uma coluna ou tabela | `backend/src/db/schema.ts` → `npm run db:generate` → `npm run db:migrate` |
 | Mudar a regra de status de adubamento | `backend/src/lib/fertilization.ts` (+ testes em `backend/test/api.test.ts`) |
-| Criar um endpoint | router em `backend/src/routes/` (registrar em `server.ts` se for novo) → função em `mobile/src/lib/api.ts` |
+| Criar um endpoint | router em `backend/src/routes/` (registrar em `server.ts` se for novo) → função em `mobile/src/lib/local/service.ts` (grava no celular e chama `enqueue` com o pedido; se a tabela for nova, incluí-la nos triggers de sync e em `COLUMNS` de `routes/sync.ts` e `lib/sync.ts`) |
 | Restringir uma rota a coordenadores | `requireRole('COORDENADOR_GERAL', 'COORDENADOR_REGIONAL')` na rota (e `lib/scope.ts` para limitar à região) |
 | Criar uma tela | arquivo novo em `mobile/src/app/(app)/…` (e `Stack.Screen` em `(app)/_layout.tsx` se quiser outra animação) |
 | Mudar cores ou fontes | `mobile/src/theme/tokens.ts` |
 | Mudar o visual de vidro | `mobile/src/components/glass/GlassSurface.tsx` |
-| Alterar dados de exemplo | `backend/src/db/seed.ts` (só roda com o banco vazio) |
+| Alterar dados de exemplo | `backend/src/db/seedDemo.ts` (`npm run seed:demo`, só roda com o banco vazio) |
+| Mudar o usuário inicial | variáveis `ADMIN_NAME`, `ADMIN_EMAIL` e `ADMIN_PASSWORD` (`backend/src/db/seed.ts`) |
+| Mudar quando o app sincroniza | `mobile/src/lib/sync.ts` (`startSync`, `RETRY_OFFLINE_MS`, `EVERY_MS`) |
