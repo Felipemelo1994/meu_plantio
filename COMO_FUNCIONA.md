@@ -274,6 +274,12 @@ O layout raiz mantém a splash screen até as fontes carregarem e a sessão salv
 - Com "reduzir movimento", o logo pronto só aparece e some.
 - O site tem a mesma abertura ([web/src/components/splash/AppSplash.tsx](web/src/components/splash/AppSplash.tsx)), com a mesma linha do tempo. Ela roda ao carregar a página, depois que a sessão é verificada.
 
+**Carregamento**: todo indicador de espera usa o mesmo logo da abertura, numa cor só, que se forma do miolo para fora e gira.
+
+- **No app**, é o `LogoSpinner` ([components/LogoRefresh.tsx](mobile/src/components/LogoRefresh.tsx)), usado no carregamento das telas e painéis, nos botões que estão salvando e nas buscas de endereço e de área.
+- **No "puxar para atualizar"**, a mesma flor (`LogoBloom`, em [splash/LogoParts.tsx](mobile/src/components/splash/LogoParts.tsx)) se forma conforme o dedo desce e gira enquanto atualiza.
+- **No site**, é o `LogoLoader` ([web/src/components/LogoLoader.tsx](web/src/components/LogoLoader.tsx)), feito só com CSS: aparece nos carregamentos, no botão de atualizar e nos botões de entrar, salvar e remover. Com "reduzir movimento", o logo aparece pronto e parado.
+
 ### 4.2 Dados locais — [lib/api.ts](mobile/src/lib/api.ts) e [lib/local](mobile/src/lib/local)
 
 - O objeto **`api`** tem as mesmas funções e os mesmos tipos de quando o app falava com a API, então as telas não mudaram. Por trás, ele chama [local/service.ts](mobile/src/lib/local/service.ts), que repete as regras do back-end: permissões por cargo, validações, status de adubamento, dashboard e estatísticas.
@@ -319,6 +325,10 @@ Não há cache global (Redux, React Query etc.): cada tela busca seus próprios 
 
 - **Foto** ([PhotoPicker](mobile/src/components/PhotoPicker.tsx)): `expo-image-picker`, da câmera ou da galeria, com recorte quadrado e qualidade 0.7.
 - **Localização** ([PlantForm](mobile/src/components/PlantForm.tsx)): `expo-location` pega o GPS com alta precisão e transforma as coordenadas em endereço (geocodificação reversa). Os mapas ([PlantLocationMap](mobile/src/components/PlantLocationMap.tsx), [PlantMap](mobile/src/components/PlantMap.tsx) e [LocationPicker](mobile/src/components/LocationPicker.tsx)) usam **MapLibre** com o estilo escuro de [lib/mapStyle.ts](mobile/src/lib/mapStyle.ts) e o mapa do OpenFreeMap, sem chave. Como ele tem código nativo, o app precisa de APK ou de um development build (não roda no Expo Go).
+- **Desenhar no mapa** ([AreaPicker](mobile/src/components/AreaPicker.tsx)): é onde se desenha a área de um núcleo ou plantio. Para achar o terreno, a tela tem:
+  - **Busca de endereço** ([AddressSearch](mobile/src/components/AddressSearch.tsx), a mesma do LocationPicker): usa a geocodificação do sistema e procura primeiro na cidade ou no estado escolhido em "Ir para".
+  - **"Ir para"** ([PlacePicker](mobile/src/components/PlacePicker.tsx)): escolhe o estado, depois a cidade (lista do IBGE) e depois o bairro. Os bairros vêm do OpenStreetMap pela API pública Overpass ([lib/bairros.ts](mobile/src/lib/bairros.ts)), achados pelo código IBGE da cidade. São bairros com contorno (desenhado tracejado no mapa) ou lugares marcados como ponto. A lista fica guardada no aparelho por um mês, e cidades pequenas podem não ter bairros no OpenStreetMap.
+  - **"Minha localização"** em três toques: o primeiro mostra a posição com a seta da direção do celular (sensor de rotação: giroscópio, acelerômetro e bússola); o segundo faz o mapa seguir a pessoa e girar com o celular; o terceiro volta o norte para cima.
 - **QR Code**: o conteúdo é `meuplantio://plant/<uuid>` (`plantQrValue`). A tela da planta desenha o código com `react-native-qrcode-svg`. O scanner (`expo-camera`) usa `parsePlantQr` para extrair o UUID e só liga a câmera enquanto a aba está em foco.
 - **Feedback háptico**: `expo-haptics` no scanner e nos botões.
 
