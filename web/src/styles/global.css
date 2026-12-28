@@ -573,8 +573,27 @@ input {
   pointer-events: auto;
 }
 
-.topbar-brand {
+/* Logo e, ao lado dele, o seletor de núcleo da tela aberta */
+.topbar-start {
   justify-self: start;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.topbar-scope {
+  display: contents;
+}
+
+.topbar .scope-text strong {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topbar-brand {
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -711,23 +730,28 @@ input {
 }
 
 /* ---------- Painel de perfil (abre pelo avatar, à direita) ---------- */
-.side-panel {
+.side-shell {
   position: absolute;
   top: 88px;
   right: 84px;
   z-index: 1100;
   width: 360px;
   max-height: calc(100% - 106px);
+  transform-origin: top right;
+  animation: side-panel-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.side-panel {
+  flex: 0 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 16px;
+  padding: 16px 16px 12px;
   border-radius: 28px;
   --scroll-inset: 24px;
-  transform-origin: top right;
-  animation: side-panel-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .side-panel > * {
@@ -781,7 +805,6 @@ input {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-good) 25%, transparent);
 }
 
-.side-close,
 .profile-copy {
   display: grid;
   place-items: center;
@@ -794,14 +817,6 @@ input {
   transition: background 0.15s, color 0.15s;
 }
 
-.side-close {
-  align-self: flex-start;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-}
-
-.side-close:hover,
 .profile-copy:hover {
   background: var(--control-hover);
   color: var(--text);
@@ -3129,7 +3144,7 @@ html[data-theme='light'] .login .field input:focus {
   .map-zoom {
     display: none;
   }
-  .side-panel {
+  .side-shell {
     top: 68px;
     left: 10px;
     right: 10px;
@@ -5014,22 +5029,34 @@ html[data-theme='light'] .login .field input:focus {
   animation: fade-in 0.25s ease both;
 }
 
+.modal-shell {
+  position: relative;
+  width: min(480px, 100%);
+  /* sem isso o conteúdo (o formulário) dita a largura mínima e o cartão vaza da tela no celular */
+  min-width: 0;
+  max-height: calc(100vh - 40px);
+  animation: modal-in 0.45s cubic-bezier(0.34, 1.3, 0.64, 1) both;
+}
+
+.modal-shell.is-wide {
+  width: min(1240px, 100%);
+}
+
 .modal-card {
   /* a barra de rolagem não encosta nos cantos arredondados */
   --scroll-inset: 26px;
-  width: min(480px, 100%);
-  max-height: calc(100vh - 40px);
+  flex: 0 1 auto;
+  min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 22px;
+  padding: 22px 22px 14px;
   border-radius: 28px;
   background: linear-gradient(180deg, var(--card-top), var(--card-bottom));
   border: 1px solid var(--card-border);
-  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--card-highlight);
+  box-shadow: inset 0 1px 0 var(--card-highlight);
   backdrop-filter: blur(30px);
-  animation: modal-in 0.45s cubic-bezier(0.34, 1.3, 0.64, 1) both;
 }
 
 .modal-header {
@@ -5054,22 +5081,6 @@ html[data-theme='light'] .login .field input:focus {
   color: var(--green);
 }
 
-.modal-close {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 12px;
-  border: 1px solid var(--tile-border);
-  background: var(--tile-bg);
-  color: var(--text-2);
-  cursor: pointer;
-}
-
-.modal-close:hover {
-  background: var(--control-hover);
-}
-
 .modal-body {
   display: flex;
   flex-direction: column;
@@ -5091,6 +5102,12 @@ html[data-theme='light'] .login .field input:focus {
 .form-row {
   display: flex;
   gap: 12px;
+}
+
+/* Os campos encolhem com a linha (senão o tamanho natural do input vaza do cartão no celular) */
+.form-row > .field:not(.is-narrow) {
+  flex: 1;
+  min-width: 0;
 }
 
 .field.is-narrow {
@@ -5171,7 +5188,7 @@ html[data-theme='light'] .login .field input:focus {
   .nucleo-row,
   .state-shape-fill,
   .state-shape-line,
-  .modal-card,
+  .modal-shell,
   .modal::backdrop {
     animation: none;
   }
@@ -5241,10 +5258,168 @@ html[data-theme='light'] .login .field input:focus {
   outline-offset: 2px;
 }
 
+/* Região fora do Brasil: países e continentes */
+.place-shape-context {
+  fill: color-mix(in srgb, var(--text) 6%, transparent);
+  stroke: color-mix(in srgb, var(--text) 16%, transparent);
+  stroke-width: 0.5;
+  stroke-linejoin: round;
+}
+
+.place-shape-divider {
+  fill: none;
+  stroke: color-mix(in srgb, var(--text) 22%, transparent);
+  stroke-width: 1;
+}
+
+.place-field {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  gap: 10px;
+}
+
+.place-field legend {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+  padding: 0;
+  margin-bottom: 8px;
+}
+
+.place-chosen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 34px;
+  align-items: center;
+}
+
+.place-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 10px 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--primary-border);
+  background: linear-gradient(180deg, var(--primary-top), var(--primary-bottom));
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+.place-chip:active {
+  transform: scale(0.95);
+}
+
+.place-chip:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+
+.continent-grid {
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+}
+
+.continent-grid .uf-chip {
+  font-family: inherit;
+  font-size: 13px;
+}
+
+.place-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+  border-radius: 18px;
+  border: 1px solid var(--control-border);
+  background: var(--input-bg);
+  color: var(--text-muted);
+}
+
+.place-search:focus-within {
+  outline: 2px solid var(--green);
+  outline-offset: 1px;
+}
+
+.field .place-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 13px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  outline: none;
+}
+
+.place-results {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.place-results button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: var(--control);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.place-results button:hover:not(:disabled) {
+  background: var(--control-hover);
+}
+
+.place-results button[aria-pressed='true'] {
+  border-color: var(--primary-border);
+}
+
+.place-results button:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.place-results button:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+
+.place-results .place-shape {
+  flex-shrink: 0;
+}
+
+.field .place-results span {
+  display: flex;
+  flex-direction: column;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.place-results small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
 /* ---------- Núcleo: área do núcleo e plantios desenhados no mapa ---------- */
 .modal-card.is-wide {
-  width: min(1240px, 100%);
-  height: min(880px, calc(100vh - 40px));
+  height: min(880px, calc(100vh - 72px));
 }
 
 .modal-card.is-wide .modal-body {
@@ -5724,4 +5899,801 @@ html[data-theme='light'] .login .field input:focus {
   overflow: visible;
   user-select: none;
   pointer-events: none;
+}
+
+/* ---------- Cartões das telas do mapa (referência Roam) ---------- */
+
+/* Título solto sobre o mapa, à direita do painel ("Nearby now · 19 bikes"). Não recebe cliques. */
+.map-headline {
+  position: relative;
+  z-index: 0;
+  max-width: 100%;
+  padding: 0 4px 2px;
+  pointer-events: none;
+  color: #fff;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.6), 0 1px 3px rgba(0, 0, 0, 0.55);
+  animation: headline-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+:root[data-theme='light'] .map-headline {
+  color: #151917;
+  text-shadow: 0 0 18px rgba(255, 255, 255, 0.95), 0 0 4px rgba(255, 255, 255, 0.9);
+}
+
+/* Sombra difusa atrás do texto: os rótulos do mapa não disputam a leitura */
+.map-headline::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -34px -70px -34px -50px;
+  background: radial-gradient(closest-side, rgba(5, 8, 7, 0.62), rgba(5, 8, 7, 0.32) 55%, transparent);
+  filter: blur(6px);
+}
+
+:root[data-theme='light'] .map-headline::before {
+  background: radial-gradient(closest-side, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.45) 55%, transparent);
+}
+
+.panel-column > .map-headline {
+  pointer-events: none;
+}
+
+.map-headline-title {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.map-headline-facts {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 500;
+  opacity: 0.88;
+}
+
+.map-headline-facts span + span::before {
+  content: '·';
+  margin: 0 8px;
+}
+
+@keyframes headline-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+/* Título do painel com a etiqueta ao lado (o "Bike #2841") */
+.panel-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.tag-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 11px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--green) 35%, transparent);
+  background: color-mix(in srgb, var(--green) 15%, transparent);
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Foto grande (a da planta ou a paisagem), com pílulas de vidro por cima */
+.hero-card {
+  position: relative;
+  height: 196px;
+  overflow: hidden;
+  border-radius: 26px;
+  background: #07160d;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.hero-card.is-landscape {
+  height: 168px;
+  background:
+    linear-gradient(180deg, rgba(0, 0, 0, 0) 25%, rgba(0, 0, 0, 0.62)),
+    var(--hero-image) 47% 62% / cover,
+    #1b2610;
+}
+
+.hero-card-photo {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.hero-card .cover-art {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  border-radius: 0;
+}
+
+.cover-plant {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  transform: translate(-50%, -50%);
+  color: #c6f1cf;
+  opacity: 0.92;
+  filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.45));
+}
+
+.hero-card-chips {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hero-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(8, 12, 10, 0.52);
+  backdrop-filter: blur(12px);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.hero-card-text {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: #fff;
+}
+
+.hero-card .panel-figure {
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.hero-card .panel-figure strong {
+  color: #fff;
+}
+
+.hero-card-sub {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.plant-people {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.plant-people strong {
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.hero-card + .plant-people + .plant-actions {
+  justify-content: flex-start;
+  margin-top: -8px;
+}
+
+/*
+ * Cartão claro em destaque (o "Last ride"): claro nos dois temas. As variáveis de texto valem só dentro dele,
+ * então a barra de status, o balão e os chips de dentro já saem nas cores de superfície clara.
+ */
+.feature-card {
+  --text: #121714;
+  --text-2: #39423d;
+  --text-muted: #636c67;
+  --hairline: rgba(16, 24, 20, 0.1);
+  --control: rgba(16, 24, 20, 0.055);
+  --control-hover: rgba(16, 24, 20, 0.1);
+  --control-border: rgba(16, 24, 20, 0.1);
+  --glass-border: rgba(16, 24, 20, 0.08);
+  --tooltip-bg: #ffffff;
+  --green: #077e41;
+  --status-good-ink: #077e41;
+  --status-warning-ink: #9a6200;
+  --status-critical-ink: #c2383a;
+  --ink: #121714;
+  --surface: #eef3ec;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  border-radius: 26px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+:root[data-theme='light'] .feature-card {
+  --surface: #ffffff;
+  border: 1px solid rgba(16, 24, 20, 0.06);
+  box-shadow: 0 14px 30px rgba(30, 58, 40, 0.13);
+}
+
+.feature-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.feature-card-head h2 {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.feature-pill {
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.feature-figure {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: -4px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.feature-figure strong {
+  font-size: 38px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--text);
+}
+
+.feature-card .status-bar.is-md {
+  margin: 0;
+}
+
+.feature-card-link,
+.feature-card-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.feature-card-link {
+  justify-content: space-between;
+}
+
+.feature-card-link:hover,
+.feature-card-row:hover span {
+  text-decoration: underline;
+}
+
+.feature-card-row {
+  font-weight: 500;
+}
+
+.feature-card-row span {
+  flex: 1;
+}
+
+.feature-card-row > svg:last-child:not(.pin-icon) {
+  color: var(--text-muted);
+}
+
+.feature-card-row[aria-disabled='true'] {
+  pointer-events: none;
+}
+
+/* Filtro por situação em pílulas (dentro do cartão claro) */
+.status-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 11px 4px 4px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--control);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.status-chip:hover {
+  background: var(--control-hover);
+}
+
+.status-chip-icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tone) 20%, transparent);
+  color: var(--tone);
+}
+
+.status-chip-count {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.status-chip.is-active {
+  background: var(--ink, var(--text));
+  color: #fff;
+}
+
+.status-chip.is-active .status-chip-icon {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.status-chip.is-active .status-chip-count {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.status-chip:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+
+/* A linha de um ponto a outro, com o ícone onde se está */
+.route {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.route-line {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 44px;
+}
+
+.route-dot {
+  flex-shrink: 0;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+  background: var(--surface);
+}
+
+.route-dot.is-end {
+  background: var(--ink);
+}
+
+.route-track {
+  position: relative;
+  flex: 1;
+  height: 2px;
+  margin: 0 4px;
+  background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--ink) 32%, transparent) 0 6px, transparent 6px 11px);
+}
+
+.route-done {
+  position: absolute;
+  left: 0;
+  top: -1px;
+  width: var(--progress);
+  height: 4px;
+  border-radius: 999px;
+  background: var(--tone);
+}
+
+.route-marker {
+  position: absolute;
+  top: 50%;
+  left: clamp(22px, var(--progress), calc(100% - 22px));
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--tone);
+  box-shadow: 0 0 0 4px var(--surface), 0 8px 18px rgba(0, 0, 0, 0.25);
+  transform: translate(-50%, -50%);
+}
+
+.route-ends {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.route-ends > span {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.route-ends .is-end {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.route-ends small {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.route-ends strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.cycle-due {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: -2px;
+}
+
+.cycle-due strong {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+/* Status em pílula com a bolinha */
+.status-pill {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tone) 18%, transparent);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.status-pill::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+
+/*
+ * Cartões escuros com o traçado de ruas (o "Latest journeys"): escuros nos dois temas, com as variáveis
+ * de texto do tema escuro só dentro deles.
+ */
+.trail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trail-card {
+  --text: #f4f6f5;
+  --text-2: #c3c8c5;
+  --text-muted: #8f9692;
+  --hairline: rgba(255, 255, 255, 0.1);
+  --tooltip-bg: #202422;
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --circle-top: #262a28;
+  --circle-bottom: #141716;
+  --card-border: rgba(255, 255, 255, 0.09);
+  --card-highlight: rgba(255, 255, 255, 0.07);
+  --ink: #f4f6f5;
+  --surface: #0c100e;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%27360%27%20height%3D%27140%27%20viewBox%3D%270%200%20360%20140%27%20fill%3D%27none%27%20stroke%3D%27white%27%20stroke-linecap%3D%27round%27%3E%3Cg%20stroke-opacity%3D%270.07%27%20stroke-width%3D%276%27%3E%3Cpath%20d%3D%27M-10%2096%20C%2050%2078%2C%2096%20118%2C%20158%2088%20S%20262%2040%2C%20370%2062%27%2F%3E%3Cpath%20d%3D%27M226%20-10%20C%20236%2040%2C%20276%2064%2C%20262%20150%27%2F%3E%3C%2Fg%3E%3Cg%20stroke-opacity%3D%270.05%27%20stroke-width%3D%272%27%3E%3Cpath%20d%3D%27M70%20-10%20L%2098%2044%20L%2078%20150%27%2F%3E%3Cpath%20d%3D%27M-10%2034%20L%20128%2022%20L%20190%20-10%27%2F%3E%3Cpath%20d%3D%27M128%2022%20L%20158%2088%20L%20150%20150%27%2F%3E%3Cpath%20d%3D%27M300%20-10%20L%20318%2070%20L%20370%2096%27%2F%3E%3Cpath%20d%3D%27M190%20150%20L%20214%20110%20L%20262%20104%20L%20318%2070%27%2F%3E%3Cpath%20d%3D%27M-10%20128%20L%2078%20120%27%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") center / cover no-repeat, var(--surface);
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color 0.15s, transform 0.15s;
+}
+
+:root[data-theme='light'] .trail-card {
+  --surface: #121714;
+  box-shadow: 0 10px 22px rgba(16, 24, 20, 0.14);
+}
+
+.trail-card.is-link:hover {
+  border-color: rgba(255, 255, 255, 0.2);
+  transform: translateY(-1px);
+}
+
+.trail-card.is-link:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+
+.trail-card.is-row {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 14px 9px 9px;
+  border-radius: 20px;
+}
+
+.trail-card-date {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.trail-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.trail-card-title {
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trail-pill {
+  flex-shrink: 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.trail-card-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 2px;
+}
+
+.trail-card-line .route-dot {
+  width: 9px;
+  height: 9px;
+}
+
+.trail-card-line .status-bar.is-sm {
+  flex: 1;
+  max-width: none;
+  margin: 0;
+}
+
+.trail-card-track {
+  flex: 1;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--status-good);
+}
+
+.trail-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.trail-card-foot svg {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+/* Cartão do marcador no mapa, claro como o da estação na referência */
+.pin-card {
+  --text-muted: #5d6761;
+  --text-2: #39423d;
+  gap: 14px;
+  padding: 10px 18px 10px 10px;
+  border-radius: 22px;
+  border-color: rgba(16, 24, 20, 0.08);
+  background: #f5f8f3;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.38);
+  color: #121714;
+}
+
+.map-marker .pin-card::after {
+  border-top-color: #f5f8f3;
+}
+
+.pin-card-thumb {
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--tone) 20%, #f5f8f3);
+}
+
+.pin-card-body strong {
+  font-size: 16px;
+}
+
+.pin-card-badge {
+  padding: 3px 10px 3px 8px;
+  background: color-mix(in srgb, var(--tone) 20%, transparent);
+}
+
+/* No desktop o seletor fica na barra do topo; o da coluna (usado no celular) some */
+@media (min-width: 901px) {
+  .panel-column > .scope,
+  .panel-column > .scope-button {
+    display: none;
+  }
+}
+
+/* Telas médias: o logo fica só com o ícone, para o seletor caber antes das abas */
+@media (max-width: 1240px) {
+  .topbar-brand {
+    padding: 5px;
+  }
+  .topbar-brand span {
+    display: none;
+  }
+  .topbar .scope-text strong {
+    max-width: 140px;
+  }
+}
+
+@media (max-width: 900px) {
+  .topbar-scope,
+  .map-headline {
+    display: none;
+  }
+  .hero-card {
+    height: 168px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-headline {
+    animation: none;
+  }
+  .trail-card.is-link:hover {
+    transform: none;
+  }
+}
+
+/* ---------- Cartão com o fechar embaixo (recorte na borda, como na referência) ---------- */
+/* A casca precisa estar posicionada (os painéis já são absolute; o modal fica relative) */
+.notched {
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 32px;
+  --notch-shadow: rgba(0, 0, 0, 0.5);
+}
+
+:root[data-theme='light'] .notched {
+  --notch-shadow: rgba(30, 58, 40, 0.22);
+}
+
+/*
+ * A borda de baixo, larga e transparente, fica fora da área que rola: o conteúdo nunca passa por baixo do recorte
+ * (e a barra de rolagem para antes dele). O fundo vai até a borda, sem repetir o degradê ali.
+ */
+.notch-card {
+  border-bottom-width: 26px;
+  border-bottom-color: transparent;
+  background-origin: border-box;
+}
+
+.notch-card,
+.notch-shadow > span {
+  -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%27120%27%20height%3D%2732%27%20viewBox%3D%270%200%20120%2032%27%3E%3Cpath%20d%3D%27M0%200H120V32H100.4A14%2014%200%200%201%2088.1%2024.7A32%2032%200%200%200%2031.9%2024.7A14%2014%200%200%201%2019.6%2032H0Z%27%2F%3E%3C%2Fsvg%3E") bottom center / 120px 32px no-repeat,
+    linear-gradient(#000 0 0) top / 100% calc(100% - 30px) no-repeat,
+    linear-gradient(#000 0 0) bottom left / calc(50% - 58px) 32px no-repeat,
+    linear-gradient(#000 0 0) bottom right / calc(50% - 58px) 32px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%27120%27%20height%3D%2732%27%20viewBox%3D%270%200%20120%2032%27%3E%3Cpath%20d%3D%27M0%200H120V32H100.4A14%2014%200%200%201%2088.1%2024.7A32%2032%200%200%200%2031.9%2024.7A14%2014%200%200%201%2019.6%2032H0Z%27%2F%3E%3C%2Fsvg%3E") bottom center / 120px 32px no-repeat,
+    linear-gradient(#000 0 0) top / 100% calc(100% - 30px) no-repeat,
+    linear-gradient(#000 0 0) bottom left / calc(50% - 58px) 32px no-repeat,
+    linear-gradient(#000 0 0) bottom right / calc(50% - 58px) 32px no-repeat;
+}
+
+/* Sombra do cartão: o mesmo formato, desfocado e um pouco abaixo, atrás dele */
+.notch-shadow {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 32px;
+  filter: blur(22px);
+  transform: translateY(18px);
+  pointer-events: none;
+}
+
+.notch-shadow > span {
+  position: absolute;
+  inset: 0;
+  border-radius: 28px;
+  background: var(--notch-shadow);
+}
+
+.notch-close {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-left: -24px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-strong);
+  color: var(--text);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), 0 10px 24px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(20px) saturate(150%);
+  cursor: pointer;
+  transition: transform 0.2s cubic-bezier(0.34, 1.4, 0.64, 1), color 0.15s;
+}
+
+.notch-close:hover {
+  color: var(--green);
+  transform: rotate(90deg);
+}
+
+.notch-close:active {
+  transform: rotate(90deg) scale(0.94);
+}
+
+.notch-close:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notch-close,
+  .notch-close:hover,
+  .notch-close:active {
+    transition: none;
+    transform: none;
+  }
 }

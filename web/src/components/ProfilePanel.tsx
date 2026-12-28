@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { Link } from 'react-router';
-import { Check, ChevronRight, Warning, CheckCircle, Clock, Copy, Logout, Mail, MapPin, Moon, Nucleo, ShieldCheck, Leaf, Close } from '../lib/icons';
+import { Check, ChevronRight, Warning, CheckCircle, Clock, Copy, Logout, Mail, MapPin, Moon, Nucleo, ShieldCheck, Leaf } from '../lib/icons';
 import { api, roleLabel } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { formatNumber, formatPercent, percentOf, plural } from '../lib/format';
@@ -11,6 +11,7 @@ import { FertilizerIcon, PlantIcon } from './icons';
 import { usePeriodQuery } from './Panel';
 import { RowIcon, RowText, SideRow, Switch, useSidePanelDismiss } from './SidePanel';
 import { Avatar } from './ui';
+import { NotchClose } from './Notch';
 
 export const PROFILE_PANEL_ID = 'profile-panel';
 
@@ -45,109 +46,109 @@ export function ProfilePanel({ anchorRef, onClose }: { anchorRef: RefObject<HTML
   } as CSSProperties;
 
   return (
-    <section ref={panelRef} id={PROFILE_PANEL_ID} className="side-panel profile-panel" role="dialog" aria-labelledby="profile-title">
-      <header className="side-head">
-        <Avatar name={user.name} uri={user.avatarUrl} size={52} ring />
-        <div className="side-head-text">
-          <h2 id="profile-title">{user.name}</h2>
-          <p className="profile-role">
-            <span className="profile-role-dot" aria-hidden="true" />
-            {roleLabel[user.role]}
+    <section ref={panelRef} id={PROFILE_PANEL_ID} className="side-shell notched" role="dialog" aria-labelledby="profile-title">
+      <NotchClose label="Fechar perfil" onClose={onClose} buttonRef={closeRef} />
+      <div className="side-panel profile-panel notch-card">
+        <header className="side-head">
+          <Avatar name={user.name} uri={user.avatarUrl} size={52} ring />
+          <div className="side-head-text">
+            <h2 id="profile-title">{user.name}</h2>
+            <p className="profile-role">
+              <span className="profile-role-dot" aria-hidden="true" />
+              {roleLabel[user.role]}
+            </p>
+          </div>
+        </header>
+
+        {status ? (
+          <Link to={statsPath} className="profile-alert" style={alertStyle} onClick={onClose}>
+            <span className="profile-alert-icon" aria-hidden="true">
+              {late > 0 ? <Warning size={20} /> : <CheckCircle size={20} />}
+            </span>
+            <span className="profile-alert-text">
+              <strong>{late > 0 ? 'Sem adubo em dia' : 'Adubamento em dia'}</strong>
+              <small>
+                {late > 0
+                  ? `${formatPercent(percentOf(late, totals?.activePlants ?? 0))} das plantas ativas · ver estatísticas`
+                  : 'Nenhuma planta atrasada'}
+              </small>
+            </span>
+            <span className="profile-alert-value">{formatNumber(late)}</span>
+          </Link>
+        ) : null}
+
+        <div className="side-block">
+          <p className="side-label">
+            {isGeneral ? 'Resumo de todas as regiões' : isCoordinator ? `Resumo da ${user.nucleo?.region.label ?? 'sua região'}` : 'Resumo do seu núcleo'}
           </p>
-        </div>
-        <button ref={closeRef} type="button" className="side-close" onClick={onClose} aria-label="Fechar perfil">
-          <Close size={18} />
-        </button>
-      </header>
-
-      {status ? (
-        <Link to={statsPath} className="profile-alert" style={alertStyle} onClick={onClose}>
-          <span className="profile-alert-icon" aria-hidden="true">
-            {late > 0 ? <Warning size={20} /> : <CheckCircle size={20} />}
-          </span>
-          <span className="profile-alert-text">
-            <strong>{late > 0 ? 'Sem adubo em dia' : 'Adubamento em dia'}</strong>
-            <small>
-              {late > 0
-                ? `${formatPercent(percentOf(late, totals?.activePlants ?? 0))} das plantas ativas · ver estatísticas`
-                : 'Nenhuma planta atrasada'}
-            </small>
-          </span>
-          <span className="profile-alert-value">{formatNumber(late)}</span>
-        </Link>
-      ) : null}
-
-      <div className="side-block">
-        <p className="side-label">
-          {isGeneral ? 'Resumo de todas as regiões' : isCoordinator ? `Resumo da ${user.nucleo?.region.label ?? 'sua região'}` : 'Resumo do seu núcleo'}
-        </p>
-        <div className="profile-tiles">
-          <ProfileTile icon={<PlantIcon size={18} />} label="Plantas ativas" value={value(totals?.activePlants)} />
-          <ProfileTile icon={<Leaf size={18} />} label="Espécies" value={value(totals?.speciesCount)} />
-          <ProfileTile
-            icon={<FertilizerIcon size={18} />}
-            label="Adubações"
-            value={value(totals?.fertilizationsLast30Days)}
-            hint="em 30 dias"
-          />
-          {isCoordinator ? (
-            <ProfileTile icon={<Nucleo size={18} />} label="Núcleos" value={value(totals?.nucleos)} />
-          ) : (
+          <div className="profile-tiles">
+            <ProfileTile icon={<PlantIcon size={18} />} label="Plantas ativas" value={value(totals?.activePlants)} />
+            <ProfileTile icon={<Leaf size={18} />} label="Espécies" value={value(totals?.speciesCount)} />
             <ProfileTile
-              icon={<Clock size={18} />}
-              label="Próximas"
-              value={value(status?.PROXIMA)}
-              hint="em 15 dias"
-              tone="var(--status-warning)"
+              icon={<FertilizerIcon size={18} />}
+              label="Adubações"
+              value={value(totals?.fertilizationsLast30Days)}
+              hint="em 30 dias"
             />
-          )}
-        </div>
-      </div>
-
-      <div className="side-block">
-        <p className="side-label">Conta e preferências</p>
-        <div className="side-group">
-          <SideRow
-            icon={<Mail size={18} />}
-            label="E-mail"
-            value={user.email}
-            action={<CopyButton text={user.email} label="Copiar e-mail" />}
-          />
-          {user.nucleo ? (
-            <Link to={`/nucleos/${user.nucleoId}${query}`} className="side-row is-link" onClick={onClose}>
-              <RowIcon>
-                <MapPin size={18} />
-              </RowIcon>
-              <RowText
-                label="Núcleo"
-                value={user.nucleo.name}
-                sub={`${user.nucleo.region.label} · ${user.nucleo.region.name}${ownNucleo ? ` · adubar a cada ${plural(ownNucleo.fertilizationPeriodMonths, 'mês', 'meses')}` : ''}`}
+            {isCoordinator ? (
+              <ProfileTile icon={<Nucleo size={18} />} label="Núcleos" value={value(totals?.nucleos)} />
+            ) : (
+              <ProfileTile
+                icon={<Clock size={18} />}
+                label="Próximas"
+                value={value(status?.PROXIMA)}
+                hint="em 15 dias"
+                tone="var(--status-warning)"
               />
-              <ChevronRight size={18} className="side-row-chevron" aria-hidden="true" />
-            </Link>
-          ) : (
-            <SideRow icon={<MapPin size={18} />} label="Núcleo" value="Coordenação geral" sub="Sem núcleo próprio" />
-          )}
-          <SideRow
-            icon={<ShieldCheck size={18} />}
-            label="Acesso"
-            value={isGeneral ? 'Todas as regiões e núcleos' : isCoordinator ? `Núcleos da ${user.nucleo?.region.label ?? 'sua região'}` : 'Só o seu núcleo'}
-            sub="Somente leitura no dashboard"
-          />
-          <SideRow
-            icon={<Moon size={18} />}
-            label="Aparência"
-            value="Tema escuro"
-            action={<Switch checked={mode === 'dark'} onChange={(_, el) => toggle(centerOf(el))} label="Tema escuro" />}
-          />
+            )}
+          </div>
         </div>
-      </div>
 
-      <button type="button" className="profile-signout" onClick={signOut}>
-        <Logout size={18} aria-hidden="true" />
-        Sair da conta
-      </button>
-      <p className="side-foot">Cadastros e adubamentos são feitos no app.</p>
+        <div className="side-block">
+          <p className="side-label">Conta e preferências</p>
+          <div className="side-group">
+            <SideRow
+              icon={<Mail size={18} />}
+              label="E-mail"
+              value={user.email}
+              action={<CopyButton text={user.email} label="Copiar e-mail" />}
+            />
+            {user.nucleo ? (
+              <Link to={`/nucleos/${user.nucleoId}${query}`} className="side-row is-link" onClick={onClose}>
+                <RowIcon>
+                  <MapPin size={18} />
+                </RowIcon>
+                <RowText
+                  label="Núcleo"
+                  value={user.nucleo.name}
+                  sub={`${user.nucleo.region.label} · ${user.nucleo.region.name}${ownNucleo ? ` · adubar a cada ${plural(ownNucleo.fertilizationPeriodMonths, 'mês', 'meses')}` : ''}`}
+                />
+                <ChevronRight size={18} className="side-row-chevron" aria-hidden="true" />
+              </Link>
+            ) : (
+              <SideRow icon={<MapPin size={18} />} label="Núcleo" value="Coordenação geral" sub="Sem núcleo próprio" />
+            )}
+            <SideRow
+              icon={<ShieldCheck size={18} />}
+              label="Acesso"
+              value={isGeneral ? 'Todas as regiões e núcleos' : isCoordinator ? `Núcleos da ${user.nucleo?.region.label ?? 'sua região'}` : 'Só o seu núcleo'}
+              sub="Somente leitura no dashboard"
+            />
+            <SideRow
+              icon={<Moon size={18} />}
+              label="Aparência"
+              value="Tema escuro"
+              action={<Switch checked={mode === 'dark'} onChange={(_, el) => toggle(centerOf(el))} label="Tema escuro" />}
+            />
+          </div>
+        </div>
+
+        <button type="button" className="profile-signout" onClick={signOut}>
+          <Logout size={18} aria-hidden="true" />
+          Sair da conta
+        </button>
+        <p className="side-foot">Cadastros e adubamentos são feitos no app.</p>
+      </div>
     </section>
   );
 }

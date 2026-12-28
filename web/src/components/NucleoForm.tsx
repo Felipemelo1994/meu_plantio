@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Pencil, Plus, Trash } from '../lib/icons';
 import { api, ApiError, type NucleoInput, type RegionWithNucleos } from '../lib/api';
 import { regionBounds } from '../lib/brStates';
+import { placesBounds } from '../lib/places';
 import { plural } from '../lib/format';
 import { formatArea, placementIn, ringArea, selfIntersects, type Ring } from '../lib/geo';
 import { AreaEditor, type AreaContext, type DraftArea } from './AreaEditor';
@@ -308,7 +309,7 @@ export function NucleoForm({
             onSelect={setActiveKey}
             context={neighbours}
             regionUfs={currentRegion.ufs}
-            fallbackBounds={regionBounds(currentRegion.ufs)}
+            fallbackBounds={regionBounds(currentRegion.ufs) ?? placesBounds(currentRegion.places)}
             fitKey={regionId}
           />
         </div>

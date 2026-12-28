@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
-import { Close } from '../lib/icons';
+import { NotchClose } from './Notch';
 
 /**
  * Modal de vidro (sobre o mapa), com o <dialog> nativo: prende o foco, fecha com Esc e
  * devolve o foco a quem abriu. Entra subindo com mola; o fundo escurece e desfoca.
+ * O botão de fechar fica logo abaixo do cartão, num recorte da borda de baixo.
  */
 export function Modal({
   open,
@@ -41,9 +42,6 @@ export function Modal({
       <header className="modal-header">
         {icon ? <span className="modal-icon">{icon}</span> : null}
         <h2 id={id}>{title}</h2>
-        <button type="button" className="modal-close" onClick={onClose} aria-label="Fechar">
-          <Close size={18} />
-        </button>
       </header>
       <div className="modal-body">{children}</div>
       {footer ? <footer className="modal-footer">{footer}</footer> : null}
@@ -65,19 +63,23 @@ export function Modal({
       }}
     >
       {open ? (
-        onSubmit ? (
-          <form
-            className={`modal-card${wide ? ' is-wide' : ''}`}
-            onSubmit={(e) => {
-              e.preventDefault();
-              onSubmit();
-            }}
-          >
-            {body}
-          </form>
-        ) : (
-          <div className={`modal-card${wide ? ' is-wide' : ''}`}>{body}</div>
-        )
+        // O "fechar" fica embaixo do cartão, num recorte da borda (ver Notch.tsx)
+        <div className={`modal-shell notched${wide ? ' is-wide' : ''}`}>
+          <NotchClose label="Fechar" onClose={onClose} />
+          {onSubmit ? (
+            <form
+              className={`modal-card notch-card${wide ? ' is-wide' : ''}`}
+              onSubmit={(e) => {
+                e.preventDefault();
+                onSubmit();
+              }}
+            >
+              {body}
+            </form>
+          ) : (
+            <div className={`modal-card notch-card${wide ? ' is-wide' : ''}`}>{body}</div>
+          )}
+        </div>
       ) : null}
     </dialog>
   );

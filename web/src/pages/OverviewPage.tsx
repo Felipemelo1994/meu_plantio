@@ -1,23 +1,23 @@
 import { useMemo, useState } from 'react';
 import { StatusBar } from '../components/charts/StatusBar';
-import { NucleoIcon } from '../components/icons';
+import { FeatureCard, LandscapeHero, StatusPill, TagPill, TrailCard } from '../components/MapCards';
 import {
   ChipFilter,
   PanelColumn,
   PanelHeader,
   PanelSection,
   SearchField,
-  SeeAll,
   StatusFilter,
   normalize,
   speciesChips,
   usePeriodQuery,
   type StatusFilterValue,
 } from '../components/Panel';
-import { EmptyState, ErrorState, IconCircle, ListRow, LoadingState, PlantThumb, RefreshButton } from '../components/ui';
+import { EmptyState, ErrorState, LoadingState, PlantThumb, RefreshButton } from '../components/ui';
 import { api, type StatusCounts } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { firstName, formatNumber, formatPercent, percentOf, plural } from '../lib/format';
+import { firstName, formatNumber, formatPercent, formatShortDate, percentOf, plural } from '../lib/format';
+import { ChevronRight } from '../lib/icons';
 import { regionUfs, useMapControls, useMapScene, type MapPin } from '../lib/mapScene';
 import { statusMeta } from '../lib/status';
 import { usePeriod } from '../lib/usePeriod';
@@ -84,21 +84,44 @@ export function OverviewPage() {
   const { totals } = data;
   const nucleos = data.nucleos.filter((n) => !term || normalize(n.name).includes(term));
   const resetLimit = () => setLimit(PAGE_SIZE);
+  const active = counts.ADUBADA + counts.PROXIMA + counts.NAO_ADUBADA;
+  const fertilizedShare = percentOf(counts.ADUBADA, active);
+
+  // Título sobre o mapa: o que os filtros deixaram à vista
+  const speciesLabel = species ? chips.find((c) => c.value === species)?.label : undefined;
+  const headline = speciesLabel ?? (status === 'TODAS' ? 'Todas as plantas' : statusMeta[status as keyof StatusCounts].plural);
+  const nucleosOnMap = new Set(visible.map((p) => p.nucleoId)).size;
+  const plantios = data.areas.filter((a) => a.kind === 'plantio').length;
 
   return (
-    <PanelColumn nucleo={null} view="mapa" label="Todos os núcleos">
+    <PanelColumn
+      nucleo={null}
+      view="mapa"
+      label="Todos os núcleos"
+      headline={{
+        title: headline,
+        facts: [
+          plural(visible.length, 'planta no mapa', 'plantas no mapa'),
+          plural(nucleosOnMap, 'núcleo', 'núcleos'),
+          plural(plantios, 'plantio', 'plantios'),
+        ],
+      }}
+    >
       <PanelHeader
-        eyebrow={`Olá, ${firstName(user?.name ?? '')} · ${plural(totals.nucleos, 'núcleo', 'núcleos')}`}
-        title={
-          <span className="panel-figure">
-            <strong>{formatNumber(totals.speciesCount)}</strong> {totals.speciesCount === 1 ? 'espécie' : 'espécies'}
-          </span>
-        }
-        subtitle={plural(totals.activePlants, 'planta ativa no mapa', 'plantas ativas no mapa')}
+        eyebrow="Todos os núcleos"
+        title={`Olá, ${firstName(user?.name ?? '')}`}
+        tag={<TagPill>{plural(totals.nucleos, 'núcleo', 'núcleos')}</TagPill>}
         actions={<RefreshButton onClick={reload} fetching={fetching} small />}
       />
 
       {error ? <ErrorState message={error} onRetry={reload} /> : null}
+
+      <LandscapeHero>
+        <span className="panel-figure">
+          <strong>{formatNumber(totals.speciesCount)}</strong> {totals.speciesCount === 1 ? 'espécie' : 'espécies'}
+        </span>
+        <span className="hero-card-sub">{plural(totals.activePlants, 'planta ativa no mapa', 'plantas ativas no mapa')}</span>
+      </LandscapeHero>
 
       <SearchField
         value={search}
@@ -109,7 +132,15 @@ export function OverviewPage() {
         placeholder="Buscar espécie ou núcleo"
       />
 
-      <PanelSection id="adubamento" title="Adubamento" action={<SeeAll to={`/estatisticas${query}`}>Estatísticas</SeeAll>}>
+      <FeatureCard
+        id="adubamento"
+        title="Adubamento"
+        pill={`${plural(totals.fertilizationsLast30Days, 'adubação', 'adubações')} em 30 dias`}
+        footer={{ to: `/estatisticas${query}`, label: 'Ver estatísticas' }}
+      >
+        <p className="feature-figure">
+          <strong>{formatPercent(fertilizedShare)}</strong> adubadas
+        </p>
         <StatusBar counts={counts} />
         <StatusFilter
           value={status}
@@ -119,35 +150,42 @@ export function OverviewPage() {
           }}
           counts={counts}
         />
-        {chips.length > 2 ? (
-          <ChipFilter
-            label="Filtrar por espécie"
-            items={chips}
-            value={species}
-            onChange={(v) => {
-              setSpecies(v);
-              resetLimit();
-            }}
-          />
-        ) : null}
-      </PanelSection>
+      </FeatureCard>
+
+      {chips.length > 2 ? (
+        <ChipFilter
+          label="Filtrar por espécie"
+          items={chips}
+          value={species}
+          onChange={(v) => {
+            setSpecies(v);
+            resetLimit();
+          }}
+        />
+      ) : null}
 
       <PanelSection id="nucleos" title="Núcleos" count={nucleos.length}>
         {nucleos.length ? (
-          <ul className="list">
+          <ul className="trail-list">
             {nucleos.map((n) => (
-              <ListRow
-                key={n.id}
-                to={`/nucleos/${n.id}${query}`}
-                icon={
-                  <IconCircle size={46}>
-                    <NucleoIcon size={22} />
-                  </IconCircle>
-                }
-                title={n.name}
-                subtitle={`${plural(n.activePlants, 'planta', 'plantas')} · ${formatPercent(percentOf(n.status.ADUBADA, n.activePlants))} adubadas`}
-                extra={<StatusBar counts={n.status} size="sm" />}
-              />
+              <TrailCard key={n.id} to={`/nucleos/${n.id}${query}`}>
+                <span className="trail-card-date">
+                  {n.lastFertilizationAt ? `Último adubamento · ${formatShortDate(n.lastFertilizationAt)}` : 'Ainda sem adubamento'}
+                </span>
+                <span className="trail-card-top">
+                  <span className="trail-card-title">{n.name}</span>
+                  <span className="trail-pill">{formatPercent(percentOf(n.status.ADUBADA, n.activePlants))}</span>
+                </span>
+                <span className="trail-card-line">
+                  <span className="route-dot" aria-hidden="true" />
+                  <StatusBar counts={n.status} size="sm" />
+                  <span className="route-dot is-end" aria-hidden="true" />
+                </span>
+                <span className="trail-card-foot">
+                  {plural(n.activePlants, 'planta', 'plantas')} · {plural(n.speciesCount, 'espécie', 'espécies')}
+                  <ChevronRight size={18} aria-hidden="true" />
+                </span>
+              </TrailCard>
             ))}
           </ul>
         ) : (
@@ -157,16 +195,21 @@ export function OverviewPage() {
 
       <PanelSection id="plantas" title="Plantas" count={visible.length}>
         {visible.length ? (
-          <ul className="list">
+          <ul className="trail-list">
             {visible.slice(0, limit).map((p) => (
-              <ListRow
+              <TrailCard
                 key={p.id}
                 to={`/plantas/${p.id}`}
                 onHover={(on) => controls.highlight(on ? p.id : null)}
-                icon={<PlantThumb photoUrl={null} status={p.fertilizationStatus} size={46} />}
-                title={p.species}
-                subtitle={`${nucleoName.get(p.nucleoId) ?? ''} · ${statusMeta[p.fertilizationStatus].label}`}
-              />
+                className="is-row"
+              >
+                <PlantThumb photoUrl={null} status={p.fertilizationStatus} size={42} />
+                <span className="list-row-main">
+                  <span className="list-row-title">{p.species}</span>
+                  <span className="list-row-sub">Núcleo {nucleoName.get(p.nucleoId) ?? ''}</span>
+                </span>
+                <StatusPill status={p.fertilizationStatus} />
+              </TrailCard>
             ))}
           </ul>
         ) : (

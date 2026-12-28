@@ -1,9 +1,10 @@
 import { useRef, type ReactNode, type RefObject } from 'react';
-import { Check, Layers, Tag, Trees, Close } from '../lib/icons';
+import { Check, Layers, Tag, Trees } from '../lib/icons';
 import { useMapSettings, type MapMode } from '../lib/mapSettings';
 import { mapPalette, type MapPalette } from '../lib/mapStyle';
 import { useTheme } from '../lib/theme';
 import { SideRow, Switch, useSidePanelDismiss } from './SidePanel';
+import { NotchClose } from './Notch';
 
 export const MAP_LAYERS_PANEL_ID = 'map-layers-panel';
 
@@ -35,71 +36,71 @@ export function MapLayersPanel({ anchorRef, onClose }: { anchorRef: RefObject<HT
   const photo = settings.mode === 'topo' || settings.mode === 'satelite';
 
   return (
-    <section ref={panelRef} id={MAP_LAYERS_PANEL_ID} className="side-panel layers-panel" role="dialog" aria-labelledby="layers-title">
-      <header className="side-head">
-        <span className="layers-head-icon" aria-hidden="true">
-          <Layers size={20} />
-        </span>
-        <div className="side-head-text">
-          <h2 id="layers-title">Camadas do mapa</h2>
-          <p className="layers-sub">Escolha como ver o plantio</p>
-        </div>
-        <button ref={closeRef} type="button" className="side-close" onClick={onClose} aria-label="Fechar camadas do mapa">
-          <Close size={18} />
-        </button>
-      </header>
+    <section ref={panelRef} id={MAP_LAYERS_PANEL_ID} className="side-shell notched" role="dialog" aria-labelledby="layers-title">
+      <NotchClose label="Fechar camadas do mapa" onClose={onClose} buttonRef={closeRef} />
+      <div className="side-panel layers-panel notch-card">
+        <header className="side-head">
+          <span className="layers-head-icon" aria-hidden="true">
+            <Layers size={20} />
+          </span>
+          <div className="side-head-text">
+            <h2 id="layers-title">Camadas do mapa</h2>
+            <p className="layers-sub">Escolha como ver o plantio</p>
+          </div>
+        </header>
 
-      <div className="side-block">
-        <p className="side-label" id="layers-mode-label">
-          Visualização
-        </p>
-        <div className="mode-cards" role="radiogroup" aria-labelledby="layers-mode-label">
-          {MODES.map((m) => {
-            const active = settings.mode === m.mode;
-            return (
-              <button
-                key={m.mode}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                className={`mode-card${active ? ' is-active' : ''}`}
-                onClick={() => set({ mode: m.mode })}
-              >
-                <span className="mode-card-art" aria-hidden="true">
-                  {m.art(palette)}
-                  {active ? (
-                    <span className="mode-card-check">
-                      <Check size={13} />
-                    </span>
-                  ) : null}
-                </span>
-                <strong>{m.label}</strong>
-                <small>{m.hint}</small>
-              </button>
-            );
-          })}
+        <div className="side-block">
+          <p className="side-label" id="layers-mode-label">
+            Visualização
+          </p>
+          <div className="mode-cards" role="radiogroup" aria-labelledby="layers-mode-label">
+            {MODES.map((m) => {
+              const active = settings.mode === m.mode;
+              return (
+                <button
+                  key={m.mode}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className={`mode-card${active ? ' is-active' : ''}`}
+                  onClick={() => set({ mode: m.mode })}
+                >
+                  <span className="mode-card-art" aria-hidden="true">
+                    {m.art(palette)}
+                    {active ? (
+                      <span className="mode-card-check">
+                        <Check size={13} />
+                      </span>
+                    ) : null}
+                  </span>
+                  <strong>{m.label}</strong>
+                  <small>{m.hint}</small>
+                </button>
+              );
+            })}
+          </div>
         </div>
+
+        <div className="side-block">
+          <p className="side-label">No mapa</p>
+          <div className="side-group">
+            <SideRow
+              icon={<Tag size={18} />}
+              value="Nomes no mapa"
+              sub="Ruas, bairros e rios"
+              action={<Switch checked={settings.labels} onChange={(labels) => set({ labels })} label="Nomes no mapa" />}
+            />
+            <SideRow
+              icon={<Trees size={18} />}
+              value="Árvores ilustradas"
+              sub={photo ? 'Só nos mapas desenhados' : 'Matas e parques desenhados'}
+              action={<Switch checked={settings.trees && !photo} disabled={photo} onChange={(trees) => set({ trees })} label="Árvores ilustradas" />}
+            />
+          </div>
+        </div>
+
+        <p className="side-foot">{FOOTNOTES[settings.mode]}</p>
       </div>
-
-      <div className="side-block">
-        <p className="side-label">No mapa</p>
-        <div className="side-group">
-          <SideRow
-            icon={<Tag size={18} />}
-            value="Nomes no mapa"
-            sub="Ruas, bairros e rios"
-            action={<Switch checked={settings.labels} onChange={(labels) => set({ labels })} label="Nomes no mapa" />}
-          />
-          <SideRow
-            icon={<Trees size={18} />}
-            value="Árvores ilustradas"
-            sub={photo ? 'Só nos mapas desenhados' : 'Matas e parques desenhados'}
-            action={<Switch checked={settings.trees && !photo} disabled={photo} onChange={(trees) => set({ trees })} label="Árvores ilustradas" />}
-          />
-        </div>
-      </div>
-
-      <p className="side-foot">{FOOTNOTES[settings.mode]}</p>
     </section>
   );
 }

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, ViewTransition, type CSSProperties, type ReactNode } from 'react';
+import { createContext, use, useEffect, useRef, useState, ViewTransition, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useSearchParams } from 'react-router';
 import { Check, ChevronDown, ChevronLeft, Finished, MapPin, Search } from '../lib/icons';
 import { api, type FertilizationStatus, type Nucleo, type StatusCounts } from '../lib/api';
@@ -7,6 +8,7 @@ import { formatNumber, formatPercent, percentOf } from '../lib/format';
 import { STATUS_ORDER, statusMeta } from '../lib/status';
 import { useQuery } from '../lib/useQuery';
 import { NucleoIcon, PlantIcon } from './icons';
+import { MapHeadline } from './MapCards';
 import { CircleButton, StatusIcon } from './ui';
 
 export type View = 'mapa' | 'estatisticas';
@@ -34,7 +36,15 @@ export function scopePath(nucleoId: string | null, view: View) {
 }
 
 /**
- * Coluna da esquerda que flutua sobre o mapa: o seletor de núcleo e o painel de vidro.
+ * Lugar do seletor de núcleo na barra do topo, ao lado do logo. A barra fica no Layout, mas quem sabe o núcleo
+ * aberto é a tela: a coluna desenha o seletor lá dentro por um portal.
+ */
+export const ScopeSlotContext = createContext<HTMLElement | null>(null);
+
+/**
+ * Coluna da esquerda que flutua sobre o mapa: o título da tela (onde ficava o seletor de núcleo, que subiu
+ * para a barra do topo) e o painel de vidro.
+ * No celular a barra não tem espaço: o seletor continua logo acima da folha de baixo, e o título some.
  * `wide` é usado pelas estatísticas, que precisam de mais espaço para os gráficos.
  */
 export function PanelColumn({
@@ -42,6 +52,7 @@ export function PanelColumn({
   view,
   wide,
   label,
+  headline,
   children,
 }: {
   /** `undefined` enquanto carrega; `null` = todos os núcleos. */
@@ -49,11 +60,16 @@ export function PanelColumn({
   view: View;
   wide?: boolean;
   label: string;
+  /** Título grande acima do painel, solto sobre o mapa ("Núcleo Jardim do Norte · 22 vizinhas no mapa"). */
+  headline?: { title: string; facts: string[] };
   children: ReactNode;
 }) {
+  const slot = use(ScopeSlotContext);
   return (
     <aside className={`panel-column${wide ? ' is-wide' : ''}`} aria-label={label}>
+      {slot ? createPortal(<ScopePicker current={nucleo} view={view} inTopbar />, slot) : null}
       <ScopePicker current={nucleo} view={view} />
+      {headline ? <MapHeadline title={headline.title} facts={headline.facts} /> : null}
       {/*
        * Ao trocar de tela (o React Router navega dentro de startTransition), o painel da tela
        * anterior se transforma no da próxima: tamanho e posição animam e o conteúdo troca por cima.
@@ -70,7 +86,9 @@ export function PanelColumn({
  * No celular o seletor fica no topo nas telas largas e logo acima da folha nas outras: na troca de tela
  * ele desliza junto com o painel em vez de sumir e reaparecer. No desktop ele não sai do lugar.
  */
-function ScopeTransition({ children }: { children: ReactNode }) {
+function ScopeTransition({ children, off }: { children: ReactNode; off?: boolean }) {
+  // Na barra do topo o seletor não sai do lugar; e o nome da transição precisa ser único na página
+  if (off) return children;
   return (
     <ViewTransition name="scope-picker" share="scope-morph" enter="none" exit="none" update="none">
       {children}
@@ -79,7 +97,7 @@ function ScopeTransition({ children }: { children: ReactNode }) {
 }
 
 /** "Núcleo atual" (como o "Current location" da referência). Só o coordenador pode trocar. */
-function ScopePicker({ current, view }: { current: Nucleo | null | undefined; view: View }) {
+function ScopePicker({ current, view, inTopbar }: { current: Nucleo | null | undefined; view: View; inTopbar?: boolean }) {
   const { isCoordinator, isGeneral, user } = useAuth();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -118,7 +136,7 @@ function ScopePicker({ current, view }: { current: Nucleo | null | undefined; vi
 
   if (!isCoordinator) {
     return (
-      <ScopeTransition>
+      <ScopeTransition off={inTopbar}>
         <div className="scope-button is-static">{content}</div>
       </ScopeTransition>
     );
@@ -138,7 +156,7 @@ function ScopePicker({ current, view }: { current: Nucleo | null | undefined; vi
   const currentId = current?.id ?? null;
   return (
     <div className="scope" ref={ref}>
-      <ScopeTransition>
+      <ScopeTransition off={inTopbar}>
         <button type="button" className="scope-button" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((o) => !o)}>
           {content}
           <ChevronDown size={18} className="scope-chevron" aria-hidden="true" />
@@ -173,12 +191,15 @@ export function PanelHeader({
   back,
   eyebrow,
   title,
+  tag,
   subtitle,
   actions,
 }: {
   back?: { to: string; label: string };
   eyebrow?: ReactNode;
   title: ReactNode;
+  /** Etiqueta ao lado do título (a pílula da referência). */
+  tag?: ReactNode;
   subtitle?: ReactNode;
   actions?: ReactNode;
 }) {
@@ -191,7 +212,10 @@ export function PanelHeader({
       ) : null}
       <div className="panel-header-text">
         {eyebrow ? <p className="panel-eyebrow">{eyebrow}</p> : null}
-        <h1 className="panel-title">{title}</h1>
+        <div className="panel-title-row">
+          <h1 className="panel-title">{title}</h1>
+          {tag}
+        </div>
         {subtitle ? <p className="panel-subtitle">{subtitle}</p> : null}
       </div>
       {actions ? <div className="panel-header-actions">{actions}</div> : null}
@@ -247,9 +271,8 @@ export function SearchField({ value, onChange, placeholder }: { value: string; o
 export type StatusFilterValue = 'TODAS' | FertilizationStatus | 'FINALIZADA';
 
 /**
- * Filtro por situação em círculos (como os atalhos redondos da referência). Cada círculo
- * traz o ícone do status, a contagem e o percentual: serve também de legenda do mapa.
- * Clicar de novo no ativo volta para "Todas".
+ * Filtro por situação em pílulas com ícone e contagem (os chips do cartão da estação, na referência):
+ * serve também de legenda do mapa. Clicar de novo no ativo volta para "Todas".
  */
 export function StatusFilter({
   value,
@@ -265,26 +288,21 @@ export function StatusFilter({
 }) {
   const total = counts.ADUBADA + counts.PROXIMA + counts.NAO_ADUBADA;
   const options: { value: StatusFilterValue; label: string; count: number; hint?: string; icon: ReactNode; tone: string }[] = [
-    { value: 'TODAS', label: 'Ativas', count: total, hint: 'no mapa', icon: <PlantIcon size={24} />, tone: 'var(--green)' },
+    { value: 'TODAS', label: 'Todas', count: total, hint: 'ativas no mapa', icon: <PlantIcon size={16} />, tone: 'var(--green)' },
     ...STATUS_ORDER.map((s) => ({
       value: s,
       label: statusMeta[s].plural,
       count: counts[s],
       hint: formatPercent(percentOf(counts[s], total)),
-      icon: <StatusIcon status={s} size={24} />,
+      icon: <StatusIcon status={s} size={16} />,
       tone: statusMeta[s].color,
     })),
   ];
   if (finished !== undefined) {
-    options.push({ value: 'FINALIZADA', label: 'Finalizadas', count: finished, icon: <Finished size={22} />, tone: 'var(--text-muted)' });
+    options.push({ value: 'FINALIZADA', label: 'Finalizadas', count: finished, icon: <Finished size={16} />, tone: 'var(--text-muted)' });
   }
   return (
-    <div
-      className="status-filter"
-      role="radiogroup"
-      aria-label="Filtrar por situação de adubamento"
-      style={{ '--columns': options.length } as CSSProperties}
-    >
+    <div className="status-chips" role="radiogroup" aria-label="Filtrar por situação de adubamento">
       {options.map((o) => {
         const active = o.value === value;
         return (
@@ -293,16 +311,14 @@ export function StatusFilter({
             type="button"
             role="radio"
             aria-checked={active}
-            className={`status-option${active ? ' is-active' : ''}`}
+            className={`status-chip${active ? ' is-active' : ''}`}
             style={{ '--tone': o.tone } as CSSProperties}
+            title={o.hint ? `${o.label}: ${o.hint}` : undefined}
             onClick={() => onChange(active && o.value !== 'TODAS' ? 'TODAS' : o.value)}
           >
-            <span className="status-option-circle">
-              {o.icon}
-              <span className="status-option-count">{formatNumber(o.count)}</span>
-            </span>
-            <span className="status-option-label">{o.label}</span>
-            {o.hint ? <span className="status-option-hint">{o.hint}</span> : null}
+            <span className="status-chip-icon">{o.icon}</span>
+            {o.label}
+            <span className="status-chip-count">{formatNumber(o.count)}</span>
           </button>
         );
       })}

@@ -16,13 +16,20 @@ export type StatusCounts = Record<FertilizationStatus, number>;
 /** Região (ex.: 2ª Região = Amazonas), com os estados (UFs) que abrange, usados no mapa. */
 export interface Region {
   id: string;
+  /** País ou continente ("Brasil", "EUA", "Europa"): a numeração recomeça em cada um. */
+  country: string;
   number: number;
   name: string;
-  /** Siglas dos estados da região (uma ou mais). */
+  /** Siglas dos estados da região (uma ou mais no Brasil; nenhuma fora dele). */
   ufs: string[];
-  /** "2ª Região" */
+  /** Fora do Brasil: países (sigla ISO) e continentes inteiros que a região abrange (ver lib/places.ts). */
+  places: string[];
+  /** "2ª Região"; fora do Brasil, "1ª Região · EUA" */
   label: string;
 }
+
+/** País das regiões brasileiras (as únicas com estados). */
+export const BRAZIL = 'Brasil';
 
 export interface Nucleo {
   id: string;
@@ -279,9 +286,11 @@ export const api = {
 };
 
 export interface RegionInput {
+  country: string;
   number: number;
   name: string;
   ufs: string[];
+  places: string[];
 }
 
 export interface NucleoInput {

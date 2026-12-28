@@ -5,7 +5,7 @@ import { useAuth } from '../lib/auth';
 import { MapSceneProvider, useScene } from '../lib/mapScene';
 import { centerOf, useTheme } from '../lib/theme';
 import { BrandLogo } from './Brand';
-import { scopePath, usePeriodQuery } from './Panel';
+import { ScopeSlotContext, scopePath, usePeriodQuery } from './Panel';
 import { MapLayersPanel } from './MapLayersPanel';
 import { PROFILE_PANEL_ID, ProfilePanel } from './ProfilePanel';
 import { Avatar } from './ui';
@@ -28,6 +28,8 @@ export function Layout() {
   const openPanel = side?.at === pathname ? side.panel : null;
   const avatarRef = useRef<HTMLButtonElement>(null);
   const layersRef = useRef<HTMLButtonElement>(null);
+  // Lugar do seletor de núcleo na barra do topo (guardado em estado: as telas só o enxergam depois de montado)
+  const [scopeSlot, setScopeSlot] = useState<HTMLElement | null>(null);
   const closePanel = useCallback(() => setSide(null), []);
   const toggle = useCallback(
     (panel: SidePanel) => setSide((cur) => (cur?.at === pathname && cur.panel === panel ? null : { panel, at: pathname })),
@@ -43,8 +45,11 @@ export function Layout() {
         <Suspense fallback={<div className="map-root" aria-hidden="true" />}>
           <PlantMap layersOpen={openPanel === 'layers'} onToggleLayers={toggleLayers} layersButtonRef={layersRef} />
         </Suspense>
-        <TopBar profileOpen={openPanel === 'profile'} onToggleProfile={toggleProfile} avatarRef={avatarRef} />
-        <Outlet />
+        <TopBar profileOpen={openPanel === 'profile'} onToggleProfile={toggleProfile} avatarRef={avatarRef} scopeSlotRef={setScopeSlot} />
+        {/* As telas desenham o seletor de núcleo na barra do topo (ver PanelColumn) */}
+        <ScopeSlotContext value={scopeSlot}>
+          <Outlet />
+        </ScopeSlotContext>
         {/* Fora dos grupos de botões: vidro dentro de vidro não desfoca o mapa por trás. */}
         {openPanel === 'profile' ? <ProfilePanel anchorRef={avatarRef} onClose={closePanel} /> : null}
         {openPanel === 'layers' ? <MapLayersPanel anchorRef={layersRef} onClose={closePanel} /> : null}
@@ -57,9 +62,10 @@ interface TopBarProps {
   profileOpen: boolean;
   onToggleProfile: () => void;
   avatarRef: RefObject<HTMLButtonElement | null>;
+  scopeSlotRef: (el: HTMLDivElement | null) => void;
 }
 
-function TopBar({ profileOpen, onToggleProfile, avatarRef }: TopBarProps) {
+function TopBar({ profileOpen, onToggleProfile, avatarRef, scopeSlotRef }: TopBarProps) {
   const scene = useScene();
   const { pathname } = useLocation();
   const { user, isCoordinator } = useAuth();
@@ -84,10 +90,14 @@ function TopBar({ profileOpen, onToggleProfile, avatarRef }: TopBarProps) {
 
   return (
     <header className="topbar">
-      <Link to={scopePath(isCoordinator ? null : nucleoId, 'mapa')} className="topbar-brand" aria-label="Meu Plantio, início">
-        <BrandLogo size={40} />
-        <span>Meu Plantio</span>
-      </Link>
+      <div className="topbar-start">
+        <Link to={scopePath(isCoordinator ? null : nucleoId, 'mapa')} className="topbar-brand" aria-label="Meu Plantio, início">
+          <BrandLogo size={40} />
+          <span>Meu Plantio</span>
+        </Link>
+        {/* O seletor de núcleo da tela aberta entra aqui (portal da PanelColumn) */}
+        <div className="topbar-scope" ref={scopeSlotRef} />
+      </div>
 
       <nav className="segmented" aria-label="Visualização">
         {tabs.map((t) => (

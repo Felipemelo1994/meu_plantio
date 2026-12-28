@@ -1,24 +1,26 @@
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { StatusBar } from '../components/charts/StatusBar';
+import { FeatureCard, StatusPill, TagPill, TrailCard } from '../components/MapCards';
 import {
   ChipFilter,
   PanelColumn,
   PanelHeader,
   PanelSection,
   SearchField,
-  SeeAll,
   StatusFilter,
   normalize,
   speciesChips,
   usePeriodQuery,
   type StatusFilterValue,
 } from '../components/Panel';
-import { EmptyState, ErrorState, ListRow, LoadingState, PlantThumb, RefreshButton } from '../components/ui';
+import { EmptyState, ErrorState, LoadingState, PlantThumb, RefreshButton } from '../components/ui';
 import { api, type PlantRow, type StatusCounts } from '../lib/api';
+import { placeNames } from '../lib/places';
 import { useAuth } from '../lib/auth';
-import { dueText, plural } from '../lib/format';
+import { dueText, formatPercent, percentOf, plural } from '../lib/format';
 import { useMapControls, useMapScene, type MapPin } from '../lib/mapScene';
+import { statusMeta } from '../lib/status';
 import { usePeriod } from '../lib/usePeriod';
 import { useQuery } from '../lib/useQuery';
 
@@ -89,13 +91,37 @@ export function NucleoPage() {
   const { nucleo, totals } = data;
   const resetLimit = () => setLimit(PAGE_SIZE);
   const located = pins?.length ?? 0;
+  const active = counts.ADUBADA + counts.PROXIMA + counts.NAO_ADUBADA;
+
+  // Título sobre o mapa: o núcleo e o que os filtros deixaram à vista
+  const plantios = data.areas.filter((a) => a.kind === 'plantio').length;
+  const filterLabel =
+    (species ? chips.find((c) => c.value === species)?.label : undefined) ??
+    (status === 'TODAS' ? null : status === 'FINALIZADA' ? 'Finalizadas' : statusMeta[status].plural);
 
   return (
-    <PanelColumn nucleo={nucleo} view="mapa" label={`Núcleo ${nucleo.name}`}>
+    <PanelColumn
+      nucleo={nucleo}
+      view="mapa"
+      label={`Núcleo ${nucleo.name}`}
+      headline={{
+        title: filterLabel ? `${nucleo.name} · ${filterLabel}` : nucleo.name,
+        facts: [
+          plural(located, 'planta no mapa', 'plantas no mapa'),
+          plural(plantios, 'plantio', 'plantios'),
+          nucleo.region.ufs.length
+            ? `${nucleo.region.label} · ${nucleo.region.ufs.join(', ')}`
+            : nucleo.region.places?.length
+              ? `${nucleo.region.label} · ${placeNames(nucleo.region.places)}`
+              : nucleo.region.label,
+        ],
+      }}
+    >
       <PanelHeader
         back={back}
-        eyebrow={`Núcleo · adubar a cada ${nucleo.fertilizationPeriodMonths} meses`}
+        eyebrow={`Núcleo · ${nucleo.region.label}`}
         title={nucleo.name}
+        tag={<TagPill>A cada {plural(nucleo.fertilizationPeriodMonths, 'mês', 'meses')}</TagPill>}
         subtitle={`${plural(totals.activePlants, 'planta ativa', 'plantas ativas')} · ${plural(totals.speciesCount, 'espécie', 'espécies')}`}
         actions={<RefreshButton onClick={reload} fetching={fetching} small />}
       />
@@ -111,11 +137,15 @@ export function NucleoPage() {
         placeholder="Buscar espécie, plantador ou monitor"
       />
 
-      <PanelSection
+      <FeatureCard
         id="adubamento"
         title="Adubamento"
-        action={<SeeAll to={`/nucleos/${id}/estatisticas${query}`}>Estatísticas</SeeAll>}
+        pill={`${plural(totals.fertilizationsInPeriod, 'adubação', 'adubações')} em ${months} meses`}
+        footer={{ to: `/nucleos/${id}/estatisticas${query}`, label: 'Ver estatísticas' }}
       >
+        <p className="feature-figure">
+          <strong>{formatPercent(percentOf(counts.ADUBADA, active))}</strong> adubadas
+        </p>
         <StatusBar counts={counts} />
         <StatusFilter
           value={status}
@@ -126,31 +156,37 @@ export function NucleoPage() {
           counts={counts}
           finished={finished}
         />
-        {chips.length > 2 ? (
-          <ChipFilter
-            label="Filtrar por espécie"
-            items={chips}
-            value={species}
-            onChange={(v) => {
-              setSpecies(v);
-              resetLimit();
-            }}
-          />
-        ) : null}
-      </PanelSection>
+      </FeatureCard>
+
+      {chips.length > 2 ? (
+        <ChipFilter
+          label="Filtrar por espécie"
+          items={chips}
+          value={species}
+          onChange={(v) => {
+            setSpecies(v);
+            resetLimit();
+          }}
+        />
+      ) : null}
 
       <PanelSection id="plantas" title="Plantas" count={visible.length}>
         {visible.length ? (
-          <ul className="list">
+          <ul className="trail-list">
             {visible.slice(0, limit).map((p) => (
-              <ListRow
+              <TrailCard
                 key={p.id}
                 to={`/plantas/${p.id}`}
                 onHover={(on) => controls.highlight(on ? p.id : null)}
-                icon={<PlantThumb photoUrl={p.photoUrl} status={p.fertilizationStatus} size={46} badge={p.photoUrl != null} />}
-                title={p.species}
-                subtitle={dueText(p)}
-              />
+                className="is-row"
+              >
+                <PlantThumb photoUrl={p.photoUrl} status={p.fertilizationStatus} size={42} />
+                <span className="list-row-main">
+                  <span className="list-row-title">{p.species}</span>
+                  <span className="list-row-sub">{p.plantio ? `${p.plantio.name} · ${dueText(p)}` : dueText(p)}</span>
+                </span>
+                <StatusPill status={p.fertilizationStatus} />
+              </TrailCard>
             ))}
           </ul>
         ) : (

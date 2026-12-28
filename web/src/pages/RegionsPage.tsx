@@ -1,17 +1,20 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router';
-import { MapIcon, MapPinned, Pencil, Plus, Trash, Users } from '../lib/icons';
+import { Close, MapIcon, MapPinned, Pencil, Plus, Search, Trash, Users } from '../lib/icons';
 import { NucleoForm } from '../components/NucleoForm';
 import { NucleoIcon } from '../components/icons';
 import { LogoLoader } from '../components/LogoLoader';
 import { Modal } from '../components/Modal';
 import { PanelColumn, PanelHeader } from '../components/Panel';
+import { PlaceShape, RegionShape } from '../components/PlaceShape';
 import { StateShape } from '../components/StateShape';
 import { EmptyState, ErrorState, IconCircle, LoadingState, RefreshButton } from '../components/ui';
-import { api, ApiError, type MapArea, type RegionWithNucleos } from '../lib/api';
+import { api, ApiError, BRAZIL, type MapArea, type RegionWithNucleos } from '../lib/api';
 import { useMapScene } from '../lib/mapScene';
 import { useAuth } from '../lib/auth';
 import { STATES } from '../lib/brStates';
+import { coveredBy, continentName, findPlace, placeName, placeNames, searchCountries, sortPlaces, togglePlace } from '../lib/places';
+import { CONTINENTS } from '../lib/world';
 
 /** "Amazonas (AM), Roraima (RR)" */
 const stateNames = (ufs: string[]) => ufs.map((uf) => `${STATES.find((s) => s.uf === uf)?.name ?? uf} (${uf})`).join(', ');
@@ -149,7 +152,7 @@ export function RegionsPage() {
                 >
                   <header className="region-head">
                     <span className="region-badge" aria-hidden="true">
-                      <StateShape ufs={r.ufs} size={58} />
+                      <RegionShape region={r} size={58} context />
                       <strong>{ordinal(r.number)}</strong>
                     </span>
                     <div className="region-title">
@@ -157,7 +160,8 @@ export function RegionsPage() {
                         {r.label} <span>· {r.name}</span>
                       </h2>
                       <p>
-                        {stateNames(r.ufs)} · {plural(r.nucleos.length, 'núcleo', 'núcleos')} ·{' '}
+                        {r.ufs.length ? stateNames(r.ufs) : r.places.length ? placeNames(r.places) : r.country} ·{' '}
+                        {plural(r.nucleos.length, 'núcleo', 'núcleos')} ·{' '}
                         {plural(
                           r.nucleos.reduce((s, n) => s + n.activePlants, 0),
                           'planta ativa',
@@ -257,7 +261,7 @@ export function RegionsPage() {
       {dialog?.kind === 'region' ? (
         <RegionForm
           region={dialog.region}
-          taken={(data ?? []).filter((r) => r.id !== dialog.region?.id).map((r) => r.number)}
+          taken={(data ?? []).filter((r) => r.id !== dialog.region?.id).map((r) => ({ country: r.country, number: r.number }))}
           onClose={() => setDialog(null)}
           onSaved={refresh}
         />
@@ -303,29 +307,56 @@ function RegionForm({
   onSaved,
 }: {
   region?: RegionWithNucleos;
-  taken: number[];
+  /** Países e números das outras regiões (a numeração recomeça em cada país). */
+  taken: { country: string; number: number }[];
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const next = Math.max(1, ...taken.map((n) => n + 1));
-  const [number, setNumber] = useState(String(region?.number ?? next));
+  const [country, setCountry] = useState(region?.country ?? BRAZIL);
+  const place = country.trim().toLowerCase() === BRAZIL.toLowerCase() ? BRAZIL : country.trim();
+  const isBrazil = place === BRAZIL;
+  const numbersIn = (c: string) => taken.filter((t) => t.country.toLowerCase() === c.toLowerCase()).map((t) => t.number);
+  const nextIn = (c: string) => Math.max(1, ...numbersIn(c).map((x) => x + 1));
+  const [number, setNumber] = useState(String(region?.number ?? nextIn(BRAZIL)));
   const [name, setName] = useState(region?.name ?? '');
-  const [ufs, setUfs] = useState<string[]>(region?.ufs ?? ['AM']);
+  const [ufs, setUfs] = useState<string[]>(region?.ufs.length ? region.ufs : ['AM']);
   const toggleUf = (uf: string) => setUfs((cur) => (cur.includes(uf) ? cur.filter((u) => u !== uf) : [...cur, uf]));
+  // Fora do Brasil: países e continentes (o país digitado já marca o lugar com o mesmo nome: "EUA", "Europa")
+  const [places, setPlaces] = useState<string[]>(region?.places ?? []);
+  const [autoPlace, setAutoPlace] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const results = searchCountries(query);
+  const togglePlaceIn = (p: string) => setPlaces((cur) => togglePlace(cur, p));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const n = Number(number);
-  const repeated = taken.includes(n);
+  const repeated = numbersIn(place).includes(n);
+  const label = (x: number) => (isBrazil ? `${x}ª Região` : `${x}ª Região · ${place}`);
+  const countries = [...new Set([BRAZIL, ...taken.map((t) => t.country)])];
+
+  const changeCountry = (value: string) => {
+    setCountry(value);
+    // Região nova: o número sugerido acompanha o país escolhido
+    if (!region) setNumber(String(nextIn(value.trim())));
+    // Enquanto a pessoa não mexeu nos lugares, eles acompanham o país digitado
+    if (!places.length || (autoPlace && places.length === 1 && places[0] === autoPlace)) {
+      const found = findPlace(value);
+      setPlaces(found ? [found] : []);
+      setAutoPlace(found);
+    }
+  };
 
   const submit = async () => {
+    if (place.length < 2) return setError('Informe o país (ou continente) da região');
     if (!Number.isInteger(n) || n < 1) return setError('Informe o número da região (1, 2, 3…)');
-    if (repeated) return setError(`Já existe a ${n}ª Região`);
+    if (repeated) return setError(`Já existe a ${label(n)}`);
     if (name.trim().length < 2) return setError('Informe o nome da região');
-    if (!ufs.length) return setError('Selecione pelo menos um estado');
+    if (isBrazil && !ufs.length) return setError('Selecione pelo menos um estado');
+    if (!isBrazil && !places.length) return setError('Escolha pelo menos um país ou continente');
     setBusy(true);
     setError('');
     try {
-      const data = { number: n, name: name.trim(), ufs };
+      const data = { country: place, number: n, name: name.trim(), ufs: isBrazil ? ufs : [], places: isBrazil ? [] : places };
       if (region) await api.updateRegion(region.id, data);
       else await api.createRegion(data);
       onSaved();
@@ -357,13 +388,25 @@ function RegionForm({
       }
     >
       <div className="region-preview" aria-hidden="true">
-        <StateShape key={ufs.join()} ufs={ufs} size={92} />
+        {isBrazil ? <StateShape key={ufs.join()} ufs={ufs} size={92} /> : <PlaceShape key={places.join()} places={places} size={92} context />}
         <div>
-          <strong>{Number.isInteger(n) && n > 0 ? `${n}ª Região` : 'Região'}</strong>
+          <strong>{Number.isInteger(n) && n > 0 ? label(n) : 'Região'}</strong>
           <span>{name.trim() || 'Nome da região'}</span>
-          <small>{ufs.length ? stateNames(ufs) : 'Nenhum estado selecionado'}</small>
+          <small>
+            {isBrazil ? (ufs.length ? stateNames(ufs) : 'Nenhum estado selecionado') : places.length ? placeNames(places) : 'Nenhum país escolhido'}
+          </small>
         </div>
       </div>
+      <label className="field">
+        <span>País ou continente</span>
+        <input required list="region-countries" value={country} onChange={(e) => changeCountry(e.target.value)} placeholder="Ex.: Brasil, EUA, Europa" />
+        <datalist id="region-countries">
+          {countries.map((c) => (
+            <option key={c} value={c} />
+          ))}
+        </datalist>
+        {isBrazil ? null : <small className="field-hint">A numeração recomeça em cada país ou continente.</small>}
+      </label>
       <div className="form-row">
         <label className="field is-narrow">
           <span>Número</span>
@@ -382,23 +425,102 @@ function RegionForm({
           <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Amazonas, Porto Velho" autoFocus />
         </label>
       </div>
-      <fieldset className="field uf-field">
-        <legend>Estados da região (usados no mapa das estatísticas)</legend>
-        <div className="uf-grid">
-          {STATES.map((s) => (
-            <button
-              key={s.uf}
-              type="button"
-              className="uf-chip"
-              aria-pressed={ufs.includes(s.uf)}
-              title={s.name}
-              onClick={() => toggleUf(s.uf)}
-            >
-              {s.uf}
-            </button>
-          ))}
-        </div>
-      </fieldset>
+      {isBrazil ? (
+        <fieldset className="field uf-field">
+          <legend>Estados da região (usados no mapa das estatísticas)</legend>
+          <div className="uf-grid">
+            {STATES.map((s) => (
+              <button
+                key={s.uf}
+                type="button"
+                className="uf-chip"
+                aria-pressed={ufs.includes(s.uf)}
+                title={s.name}
+                onClick={() => toggleUf(s.uf)}
+              >
+                {s.uf}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      ) : (
+        <fieldset className="field place-field">
+          <legend>Países e continentes da região</legend>
+          <div className="place-chosen" aria-live="polite">
+            {places.length ? (
+              sortPlaces(places).map((p) => (
+                <button key={p} type="button" className="place-chip" onClick={() => togglePlaceIn(p)} aria-label={`Tirar ${placeName(p)}`}>
+                  {placeName(p)}
+                  <Close size={13} aria-hidden="true" />
+                </button>
+              ))
+            ) : (
+              <p className="field-hint">Escolha um continente inteiro, países ou os dois (ex.: Europa e Austrália).</p>
+            )}
+          </div>
+          <div className="uf-grid continent-grid">
+            {CONTINENTS.map((c) => (
+              <button
+                key={c.key}
+                type="button"
+                className="uf-chip"
+                aria-pressed={places.includes(c.key)}
+                title={`${c.name} inteira`}
+                onClick={() => togglePlaceIn(c.key)}
+              >
+                {c.name}
+              </button>
+            ))}
+          </div>
+          <label className="place-search">
+            <Search size={16} aria-hidden="true" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                // Enter escolhe o primeiro país da busca (sem enviar o formulário)
+                if (e.key !== 'Enter') return;
+                e.preventDefault();
+                const first = results.find((c) => !coveredBy(places, c.code));
+                if (first) {
+                  togglePlaceIn(first.code);
+                  setQuery('');
+                }
+              }}
+              placeholder="Buscar país: Portugal, Japão, Holanda…"
+              aria-label="Buscar país"
+            />
+          </label>
+          {query.trim() ? (
+            results.length ? (
+              <ul className="place-results">
+                {results.map((c) => {
+                  const via = coveredBy(places, c.code);
+                  return (
+                    <li key={c.code}>
+                      <button
+                        type="button"
+                        aria-pressed={places.includes(c.code) || !!via}
+                        disabled={!!via}
+                        onClick={() => togglePlaceIn(c.code)}
+                      >
+                        <PlaceShape places={[c.code]} size={28} />
+                        <span>
+                          {c.name}
+                          <small>{via ? `Já entra com ${continentName(via)}` : continentName(c.continent)}</small>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="field-hint">Nenhum país com esse nome.</p>
+            )
+          ) : null}
+        </fieldset>
+      )}
       {error ? (
         <p className="form-error" role="alert">
           {error}

@@ -1,20 +1,16 @@
 import { Link, useParams } from 'react-router';
 import { Calendar, Crosshair, ExternalLink, Finished, History, MapPin, Leaf, Timer } from '../lib/icons';
 import { Timeline } from '../components/charts/Timeline';
-import { FertilizerIcon, PlantIcon } from '../components/icons';
+import { FertilizerIcon, NucleoIcon, PlantIcon } from '../components/icons';
+import { FeatureCard, RouteLine, StatusPill, TagPill, TrailCard } from '../components/MapCards';
 import { PanelColumn, PanelHeader, PanelSection, usePeriodQuery } from '../components/Panel';
-import { EmptyState, ErrorState, IconCircle, ListRow, LoadingState, RefreshButton, StatTile, StatusIcon } from '../components/ui';
-import { api, type NucleoStats } from '../lib/api';
-import { daysBetween, dueText, formatAge, formatDate, formatNumber, plural } from '../lib/format';
+import { EmptyState, ErrorState, IconCircle, LoadingState, RefreshButton, StatTile, StatusIcon } from '../components/ui';
+import { api, type NucleoStats, type PlantDetail } from '../lib/api';
+import { daysBetween, dueText, formatAge, formatDate, formatNumber, formatShortDate, plural } from '../lib/format';
 import { useMapControls, useMapScene, type MapPin as ScenePin } from '../lib/mapScene';
 import { statusMeta } from '../lib/status';
 import { usePeriod } from '../lib/usePeriod';
 import { useQuery } from '../lib/useQuery';
-
-const MONTHS_SHORT = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
-
-/** "8 jan 2026", como no app. */
-const shortDate = (d: Date) => `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]} ${d.getFullYear()}`;
 
 /** Folhas apagadas no fundo da capa (posição em %, tamanho em px), como na arte do topo do app. */
 const COVER_LEAVES = [
@@ -24,6 +20,34 @@ const COVER_LEAVES = [
   { x: 86, y: 62, size: 72, rotate: -52, opacity: 0.05 },
   { x: 48, y: 82, size: 44, rotate: 70, opacity: 0.035 },
 ];
+
+/**
+ * O ciclo de adubamento como a linha de um ponto a outro: do último adubamento ao próximo, com a planta
+ * no ponto de hoje. Sem adubamento, vai do plantio até agora; finalizada, do plantio ao fim.
+ */
+function cycleOf(p: PlantDetail, now = Date.now()) {
+  if (p.status === 'FINALIZADA') {
+    return {
+      progress: 1,
+      from: { label: 'Plantada', value: formatShortDate(p.plantedAt) },
+      to: { label: 'Finalizada', value: formatShortDate(p.finishedAt) },
+    };
+  }
+  if (!p.lastFertilizationAt || !p.nextFertilizationAt) {
+    return {
+      progress: 1,
+      from: { label: 'Plantada', value: formatShortDate(p.plantedAt) },
+      to: { label: 'Primeiro adubamento', value: 'Pendente' },
+    };
+  }
+  const start = new Date(p.lastFertilizationAt).getTime();
+  const end = new Date(p.nextFertilizationAt).getTime();
+  return {
+    progress: end > start ? (now - start) / (end - start) : 1,
+    from: { label: 'Último adubamento', value: formatShortDate(p.lastFertilizationAt) },
+    to: { label: 'Próximo', value: formatShortDate(p.nextFertilizationAt) },
+  };
+}
 
 /** Uma planta: a tela "Info da planta" do app, aberta no painel, com o mapa centralizado nela. */
 export function PlantPage() {
@@ -70,116 +94,111 @@ export function PlantPage() {
     );
   }
 
-  const planted = new Date(p.plantedAt);
   const finished = p.status === 'FINALIZADA';
   const status = p.fertilizationStatus;
   const tone = status ? statusMeta[status].color : 'var(--text-muted)';
-  const ink = status ? `var(--status-${status === 'ADUBADA' ? 'good' : status === 'PROXIMA' ? 'warning' : 'critical'}-ink)` : 'var(--text-muted)';
   const mapUrl = hasLocation
     ? `https://www.openstreetmap.org/?mlat=${p.latitude}&mlon=${p.longitude}#map=18/${p.latitude}/${p.longitude}`
     : null;
   const { stats } = p;
+  const cycle = cycleOf(p);
+  const neighborsOnMap = (pins?.length ?? 0) - (hasLocation ? 1 : 0);
 
   return (
-    <PanelColumn nucleo={p.nucleo} view="mapa" label={`Planta ${p.species}`}>
+    <PanelColumn
+      nucleo={p.nucleo}
+      view="mapa"
+      label={`Planta ${p.species}`}
+      headline={{
+        title: p.plantio ? `${p.plantio.name} · Núcleo ${p.nucleo.name}` : `Núcleo ${p.nucleo.name}`,
+        facts: [
+          hasLocation ? 'Planta em destaque' : 'Planta sem localização',
+          plural(Math.max(0, neighborsOnMap), 'vizinha no mapa', 'vizinhas no mapa'),
+        ],
+      }}
+    >
       <PanelHeader
         back={{ to: `/nucleos/${p.nucleo.id}${query}`, label: `Voltar para o núcleo ${p.nucleo.name}` }}
-        eyebrow={p.plantio ? `Núcleo ${p.nucleo.name} · ${p.plantio.name}` : `Núcleo ${p.nucleo.name}`}
-        title="Info da planta"
+        eyebrow={`Info da planta · Núcleo ${p.nucleo.name}`}
+        title={p.species}
+        tag={p.plantio ? <TagPill>{p.plantio.name}</TagPill> : null}
         actions={<RefreshButton onClick={reload} fetching={fetching} small />}
       />
 
       {error ? <ErrorState message={error} onRetry={reload} /> : null}
 
-      {/* Topo como no app: capa verde, foto redonda com anel sobreposta à base da capa, nome, status e data
-          com ícones, e quem plantou e quem acompanha */}
-      <div className="cover-header">
-        <div className="cover-art" aria-hidden="true">
-          {COVER_LEAVES.map((l, i) => (
-            <PlantIcon
-              key={i}
-              size={l.size}
-              className="cover-leaf"
-              style={{ left: `${l.x}%`, top: `${l.y}%`, opacity: l.opacity, transform: `translate(-50%, -50%) rotate(${l.rotate}deg)` }}
-            />
-          ))}
-        </div>
-        <div className="cover-ring">
-          {p.photoUrl ? (
-            <img className="cover-photo" src={p.photoUrl} alt={`Foto da planta ${p.species}`} />
-          ) : (
-            <span className="cover-photo is-empty">
-              <PlantIcon size={64} />
-            </span>
-          )}
-        </div>
-      </div>
-
-      <div className="plant-heading">
-        <h2 className="plant-name">{p.species}</h2>
-        <p className="cover-meta">
-          {status || finished ? (
-            <span className="cover-meta-item">
-              {status ? <StatusIcon status={status} size={15} /> : <Finished size={15} color="var(--text-muted)" aria-hidden="true" />}
-              {finished ? 'Finalizada' : statusMeta[status!].label}
-            </span>
-          ) : null}
-          <span className="cover-meta-item">
-            <Calendar size={15} color="var(--status-warning)" aria-hidden="true" />
-            Plantada em {shortDate(planted)}
-          </span>
-        </p>
-        <p className="cover-about">
-          Plantada por {p.planterName}
-          {p.monitor ? (
-            <>
-              <br />
-              Acompanhada por {p.monitor.name}
-            </>
-          ) : null}
-        </p>
-        <div className="plant-actions">
-          {hasLocation ? (
-            <button type="button" className="button-primary" onClick={() => controls.focus(p.id)}>
-              <Crosshair size={18} aria-hidden="true" />
-              Centralizar
-            </button>
-          ) : null}
-          <Link className="button-secondary" to={`/nucleos/${p.nucleo.id}${query}`}>
-            <PlantIcon size={18} />
-            Núcleo
-          </Link>
-        </div>
-      </div>
-
-      <section className="card status-card" aria-label="Situação de adubamento">
-        <div className="status-card-head">
-          <IconCircle tone={tone} size={54}>
-            {status ? <StatusIcon status={status} size={26} /> : <Finished size={24} />}
-          </IconCircle>
-          <div>
-            <p className="status-card-title">{dueText(p)}</p>
-            <p className="status-card-label" style={{ color: ink }}>
-              {status ? statusMeta[status].label : 'Finalizada'}
-            </p>
+      {/* A foto grande da referência: a da planta, ou a capa verde com folhas quando não há foto */}
+      <div className="hero-card">
+        {p.photoUrl ? (
+          <img className="hero-card-photo" src={p.photoUrl} alt={`Foto da planta ${p.species}`} />
+        ) : (
+          <div className="cover-art" aria-hidden="true">
+            {COVER_LEAVES.map((l, i) => (
+              <PlantIcon
+                key={i}
+                size={l.size}
+                className="cover-leaf"
+                style={{ left: `${l.x}%`, top: `${l.y}%`, opacity: l.opacity, transform: `translate(-50%, -50%) rotate(${l.rotate}deg)` }}
+              />
+            ))}
+            <PlantIcon size={92} className="cover-plant" />
           </div>
+        )}
+        <div className="hero-card-chips">
+          <span className="hero-chip">
+            <Calendar size={14} aria-hidden="true" />
+            Plantada em {formatShortDate(p.plantedAt)}
+          </span>
+          <span className="hero-chip">
+            <Leaf size={14} aria-hidden="true" />
+            {formatAge(stats.ageDays)}
+          </span>
         </div>
+      </div>
 
+      <p className="plant-people">
+        Plantada por <strong>{p.planterName}</strong>
+        {p.monitor ? (
+          <>
+            {' '}
+            · acompanhada por <strong>{p.monitor.name}</strong>
+          </>
+        ) : null}
+      </p>
+
+      <div className="plant-actions">
+        {hasLocation ? (
+          <button type="button" className="button-primary" onClick={() => controls.focus(p.id)}>
+            <Crosshair size={18} aria-hidden="true" />
+            Centralizar
+          </button>
+        ) : null}
+        <Link className="button-secondary" to={`/nucleos/${p.nucleo.id}${query}`}>
+          <NucleoIcon size={18} />
+          Núcleo
+        </Link>
+      </div>
+
+      <FeatureCard id="ciclo" title="Adubamento" pill={`A cada ${plural(p.fertilizationPeriodMonths, 'mês', 'meses')}`}>
+        <div className="cycle-due">
+          <strong>{dueText(p)}</strong>
+          <StatusPill status={status} />
+        </div>
+        <RouteLine
+          progress={cycle.progress}
+          tone={tone}
+          icon={status ? <StatusIcon status={status} size={20} /> : <Finished size={18} aria-hidden="true" />}
+          from={cycle.from}
+          to={cycle.to}
+        />
         {p.address || mapUrl ? (
-          <a className="status-card-row" href={mapUrl ?? undefined} target="_blank" rel="noreferrer" aria-disabled={!mapUrl}>
+          <a className="feature-card-row" href={mapUrl ?? undefined} target="_blank" rel="noreferrer" aria-disabled={!mapUrl}>
             <MapPin size={20} className="pin-icon" aria-hidden="true" />
             <span>{p.address ?? `${p.latitude?.toFixed(5)}, ${p.longitude?.toFixed(5)}`}</span>
             {mapUrl ? <ExternalLink size={18} aria-hidden="true" /> : null}
           </a>
         ) : null}
-
-        <p className="status-card-text">
-          Adubar a cada {p.fertilizationPeriodMonths} meses.{' '}
-          {p.lastFertilizationAt ? `Último adubamento em ${formatDate(p.lastFertilizationAt)}` : 'Ainda não foi adubada'}
-          {p.nextFertilizationAt ? `, próximo em ${formatDate(p.nextFertilizationAt)}` : ''}.
-          {p.monitor ? ` Acompanhada por ${p.monitor.name}.` : ''}
-        </p>
-      </section>
+      </FeatureCard>
 
       {finished ? (
         <section className="card finish-card">
@@ -225,28 +244,34 @@ export function PlantPage() {
         </p>
       </PanelSection>
 
+      {/* Os adubamentos como as "últimas viagens" da referência: de onde veio (o anterior ou o plantio) até a data */}
       <PanelSection id="historico-title" title="Histórico de adubamento" count={p.history.length}>
         {p.history.length ? (
-          <ul className="list">
+          <ul className="trail-list">
             {p.history.map((h, i) => {
               const previous = p.history[i + 1];
-              const gap = previous ? daysBetween(previous.date, new Date(h.date)) : null;
-              const parts: string[] = [];
-              if (h.registeredBy) parts.push(`por ${h.registeredBy.name}`);
-              if (gap != null) parts.push(`${plural(gap, 'dia', 'dias')} depois`);
-              if (!parts.length) parts.push('Adubamento');
+              const fromDate = previous ? previous.date : p.plantedAt;
+              const gap = daysBetween(fromDate, new Date(h.date));
               return (
-                <ListRow
-                  key={h.id}
-                  icon={
-                    <IconCircle size={46}>
-                      <FertilizerIcon size={22} />
-                    </IconCircle>
-                  }
-                  title={h.type}
-                  subtitle={parts.join(' · ')}
-                  trailing={<span className="trailing-date">{formatDate(h.date)}</span>}
-                />
+                <TrailCard key={h.id}>
+                  <span className="trail-card-date">
+                    {formatShortDate(h.date)}
+                    {h.registeredBy ? ` · por ${h.registeredBy.name}` : ''}
+                  </span>
+                  <span className="trail-card-top">
+                    <span className="trail-card-title">{h.type}</span>
+                    <span className="trail-pill">{previous ? `${plural(gap, 'dia', 'dias')} depois` : '1º adubamento'}</span>
+                  </span>
+                  <span className="trail-card-line">
+                    <span className="route-dot" aria-hidden="true" />
+                    <span className="trail-card-track" aria-hidden="true" />
+                    <span className="route-dot is-end" aria-hidden="true" />
+                  </span>
+                  <span className="trail-card-foot">
+                    <span>{previous ? formatShortDate(previous.date) : `Plantio · ${formatShortDate(p.plantedAt)}`}</span>
+                    <span>{formatShortDate(h.date)}</span>
+                  </span>
+                </TrailCard>
               );
             })}
           </ul>
