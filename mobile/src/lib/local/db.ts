@@ -9,15 +9,18 @@ import { Directory, Paths } from 'expo-file-system';
  * Usuários aparecem sem senha, e as colunas que apontam para usuários não têm chave estrangeira: uma planta pode
  * ter sido cadastrada por alguém de fora do que esta pessoa enxerga.
  */
-const VERSION = '2';
+const VERSION = '4';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS regions (
   id TEXT PRIMARY KEY NOT NULL,
-  number INTEGER NOT NULL UNIQUE,
+  country TEXT NOT NULL DEFAULT 'Brasil',
+  number INTEGER NOT NULL,
   name TEXT NOT NULL,
   ufs TEXT NOT NULL,
-  created_at TEXT NOT NULL
+  places TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL,
+  UNIQUE (country, number)
 );
 CREATE TABLE IF NOT EXISTS nucleos (
   id TEXT PRIMARY KEY NOT NULL,
@@ -133,7 +136,9 @@ export function getDb() {
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY NOT NULL, value TEXT);
     `);
     const v = await db.getFirstAsync<{ value: string }>('SELECT value FROM meta WHERE key = ?', 'schema');
-    if (v?.value !== VERSION) await recreate(db);
+    if (v?.value === '2') await migrateFrom2(db);
+    else if (v?.value === '3') await migrateFrom3(db);
+    else if (v?.value !== VERSION) await recreate(db);
     else await db.execAsync(SCHEMA);
     return db;
   })().catch((e) => {
@@ -141,6 +146,66 @@ export function getDb() {
     throw e;
   });
   return ready;
+}
+
+/**
+ * Esquema 2 → 4: as regiões ganham o país (as que já existem são do Brasil) e os lugares de fora do Brasil, e o número
+ * passa a ser único dentro do país. O SQLite não troca a restrição de uma tabela: ela é refeita, com os dados e a fila
+ * de envio intactos.
+ * A próxima sincronização busca tudo de novo: a versão anterior do app, ao receber regiões de outro país com o mesmo
+ * número, trocava uma região do Brasil pela de fora (e perdia os núcleos e as plantas dela no celular).
+ * Se algo falhar, o banco é recriado vazio (os dados voltam do servidor).
+ */
+async function migrateFrom2(db: SQLite.SQLiteDatabase) {
+  try {
+    await db.execAsync(`
+      PRAGMA foreign_keys = OFF;
+      BEGIN;
+      CREATE TABLE regions_v3 (
+        id TEXT PRIMARY KEY NOT NULL,
+        country TEXT NOT NULL DEFAULT 'Brasil',
+        number INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        ufs TEXT NOT NULL,
+        places TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        UNIQUE (country, number)
+      );
+      INSERT INTO regions_v3 (id, country, number, name, ufs, created_at)
+        SELECT id, 'Brasil', number, name, ufs, created_at FROM regions;
+      DROP TABLE regions;
+      ALTER TABLE regions_v3 RENAME TO regions;
+      UPDATE meta SET value = '4' WHERE key = 'schema';
+      DELETE FROM meta WHERE key = 'cursor';
+      COMMIT;
+      PRAGMA foreign_keys = ON;
+    `);
+    await db.execAsync(SCHEMA);
+  } catch {
+    await db.execAsync('ROLLBACK;').catch(() => undefined);
+    await db.execAsync('PRAGMA foreign_keys = ON;');
+    await recreate(db);
+  }
+}
+
+/**
+ * Esquema 3 → 4: as regiões de fora do Brasil ganham os países e continentes que abrangem. As que já estão no celular
+ * vieram sem eles: a próxima sincronização busca tudo de novo (a fila de envio fica como está).
+ */
+async function migrateFrom3(db: SQLite.SQLiteDatabase) {
+  try {
+    await db.execAsync(`
+      BEGIN;
+      ALTER TABLE regions ADD COLUMN places TEXT NOT NULL DEFAULT '[]';
+      UPDATE meta SET value = '4' WHERE key = 'schema';
+      DELETE FROM meta WHERE key = 'cursor';
+      COMMIT;
+    `);
+    await db.execAsync(SCHEMA);
+  } catch {
+    await db.execAsync('ROLLBACK;').catch(() => undefined);
+    await recreate(db);
+  }
 }
 
 async function recreate(db: SQLite.SQLiteDatabase) {

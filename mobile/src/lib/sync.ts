@@ -6,6 +6,7 @@ import { ApiError } from './local/errors';
 import { exclusive, onLocalChange } from './local/outbox';
 import { toLocalPhoto, withServerPhotos } from './local/photos';
 import { renewSession } from './local/service';
+import { BRAZIL } from './regions';
 import { API_URL, isTransient, OfflineError, remoteToken, request, setRemoteToken } from './remote';
 import { session } from './session';
 
@@ -235,7 +236,7 @@ const pull = (since: number) => request<PullResponse>('GET', `/sync/pull?since=$
 
 /** Colunas de cada tabela do celular (as mesmas que o servidor manda). */
 const COLUMNS: Record<Table, string[]> = {
-  regions: ['id', 'number', 'name', 'ufs', 'created_at'],
+  regions: ['id', 'country', 'number', 'name', 'ufs', 'places', 'created_at'],
   nucleos: ['id', 'name', 'region_id', 'fertilization_period_months', 'area', 'created_at'],
   plantios: ['id', 'nucleo_id', 'name', 'area', 'created_at'],
   users: ['id', 'name', 'email', 'role', 'avatar_url', 'theme', 'nucleo_id', 'created_at', 'updated_at'],
@@ -262,12 +263,12 @@ const COLUMNS: Record<Table, string[]> = {
   fertilizations: ['id', 'plant_id', 'type', 'date', 'registered_by_id', 'created_at'],
 };
 /**
- * Colunas únicas no celular. Uma linha local com o mesmo valor e outro id (ex.: criada aqui e recusada pelo servidor,
- * ou números trocados entre regiões) sai antes de gravar a do servidor, que prevalece.
+ * Colunas únicas no celular (juntas). Uma linha local com os mesmos valores e outro id (ex.: criada aqui e recusada
+ * pelo servidor, ou números trocados entre regiões) sai antes de gravar a do servidor, que prevalece.
  */
-const UNIQUE_COLUMN: Partial<Record<Table, string>> = { regions: 'number', nucleos: 'name' };
+const UNIQUE_COLUMNS: Partial<Record<Table, string[]>> = { regions: ['country', 'number'], nucleos: ['name'] };
 /** Guardadas como texto JSON no SQLite. */
-const JSON_COLUMNS = new Set(['ufs', 'area']);
+const JSON_COLUMNS = new Set(['ufs', 'places', 'area']);
 const PHOTO_COLUMNS = new Set(['photo_url', 'avatar_url']);
 
 /**
@@ -294,9 +295,17 @@ async function apply(data: PullResponse, full: boolean) {
             .join(', ')}`;
         for (const row of data.changes[table] ?? []) {
           if (pending.has(row.id)) continue;
-          const unique = UNIQUE_COLUMN[table];
-          if (unique && row[unique] != null) {
-            await tx.runAsync(`DELETE FROM ${table} WHERE ${unique} = ? AND id <> ?`, row[unique] as string | number, row.id);
+          // Servidor sem o país das regiões (versão anterior): todas são do Brasil
+          if (table === 'regions' && row.country == null) row.country = BRAZIL;
+          // Servidor sem os lugares das regiões (versão anterior): nenhum
+          if (table === 'regions' && row.places == null) row.places = [];
+          const unique = UNIQUE_COLUMNS[table];
+          if (unique && unique.every((c) => row[c] != null)) {
+            await tx.runAsync(
+              `DELETE FROM ${table} WHERE ${unique.map((c) => `${c} = ?`).join(' AND ')} AND id <> ?`,
+              ...unique.map((c) => row[c] as string | number),
+              row.id,
+            );
           }
           const values: (string | number | null)[] = [];
           for (const c of cols) {

@@ -7,11 +7,14 @@ import { GlassButton, GlassInput, GlassModal, GlassSelect, PressableScale } from
 import { MapSheet } from '@/components/MapSheet';
 import { MiniCard, SectionTitle } from '@/components/profile/ProfileView';
 import { RoundButton, SheetChip } from '@/components/sheet';
+import { PlaceShape, RegionShape } from '@/components/PlaceShape';
 import { StateShape } from '@/components/StateShape';
 import { EmptyState, Loading, Stepper } from '@/components/ui';
-import { api, type RegionWithNucleos } from '@/lib/api';
+import { api, BRAZIL, normalizeCountry, regionLabel, type RegionWithNucleos } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { regionBounds, STATES } from '@/lib/brStates';
+import { coveredBy, continentName, findPlace, placeName, placeNames, searchCountries, sortPlaces, togglePlace } from '@/lib/places';
+import { CONTINENTS } from '@/lib/world';
 import { formatArea, type Ring } from '@/lib/geo';
 import { AREA_COLORS } from '@/lib/mapStyle';
 import { useFocusQuery } from '@/lib/useAsync';
@@ -42,9 +45,14 @@ export function RegionsPanel({ top, fullTop, onClose }: { top: number; fullTop: 
   const { data, loading, error, reload } = useFocusQuery(() => api.regions());
   const [form, setForm] = useState<Form>(null);
   // Campos do formulário aberto
+  const [country, setCountry] = useState(BRAZIL);
   const [number, setNumber] = useState('');
   const [name, setName] = useState('');
   const [ufs, setUfs] = useState<string[]>(['AM']);
+  // Fora do Brasil: países e continentes (o país digitado já marca o lugar com o mesmo nome: "EUA", "Europa")
+  const [places, setPlaces] = useState<string[]>([]);
+  const [autoPlace, setAutoPlace] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
   const [regionId, setRegionId] = useState('');
   const [period, setPeriod] = useState(3);
   const [area, setArea] = useState<Ring>([]);
@@ -58,10 +66,17 @@ export function RegionsPanel({ top, fullTop, onClose }: { top: number; fullTop: 
   const nucleoCount = regions.reduce((s, r) => s + r.nucleos.length, 0);
   const plantCount = regions.reduce((s, r) => s + r.nucleos.reduce((a, n) => a + n.activePlants, 0), 0);
 
+  /** Próximo número livre no país (a numeração recomeça em cada um). */
+  const nextIn = (c: string) =>
+    Math.max(1, ...regions.filter((r) => r.country.toLowerCase() === c.toLowerCase()).map((r) => r.number + 1));
   const openRegion = (region?: RegionWithNucleos) => {
-    setNumber(String(region?.number ?? Math.max(1, ...regions.map((r) => r.number + 1))));
+    setCountry(region?.country ?? BRAZIL);
+    setNumber(String(region?.number ?? nextIn(BRAZIL)));
     setName(region?.name ?? '');
-    setUfs(region?.ufs ?? ['AM']);
+    setUfs(region?.ufs.length ? region.ufs : ['AM']);
+    setPlaces(region?.places ?? []);
+    setAutoPlace(null);
+    setQuery('');
     setFeedback(null);
     setConfirmDelete(false);
     setForm({ kind: 'region', region });
@@ -95,12 +110,34 @@ export function RegionsPanel({ top, fullTop, onClose }: { top: number; fullTop: 
     }
   };
 
+  const changeCountry = (value: string) => {
+    setCountry(value);
+    // Região nova: o número sugerido acompanha o país escolhido
+    if (!(form?.kind === 'region' && form.region)) setNumber(String(nextIn(normalizeCountry(value))));
+    // Enquanto a pessoa não mexeu nos lugares, eles acompanham o país digitado
+    if (!places.length || (autoPlace && places.length === 1 && places[0] === autoPlace)) {
+      const found = findPlace(value);
+      setPlaces(found ? [found] : []);
+      setAutoPlace(found);
+    }
+  };
+  const togglePlaceIn = (p: string) => setPlaces((cur) => togglePlace(cur, p));
+  const results = searchCountries(query, 6);
   const saveRegion = () => {
     const n = Number(number);
+    const place = normalizeCountry(country);
+    if (place.length < 2) return setFeedback('Informe o país (ou continente) da região');
     if (!Number.isInteger(n) || n < 1) return setFeedback('Informe o número da região (1, 2, 3…)');
     if (name.trim().length < 2) return setFeedback('Informe o nome da região');
-    if (!ufs.length) return setFeedback('Selecione pelo menos um estado');
-    const body = { number: n, name: name.trim(), ufs };
+    if (place === BRAZIL && !ufs.length) return setFeedback('Selecione pelo menos um estado');
+    if (place !== BRAZIL && !places.length) return setFeedback('Escolha pelo menos um país ou continente');
+    const body = {
+      country: place,
+      number: n,
+      name: name.trim(),
+      ufs: place === BRAZIL ? ufs : [],
+      places: place === BRAZIL ? [] : places,
+    };
     const editing = form?.kind === 'region' ? form.region : undefined;
     void run(() => (editing ? api.updateRegion(editing.id, body) : api.createRegion(body)));
   };
@@ -137,6 +174,9 @@ export function RegionsPanel({ top, fullTop, onClose }: { top: number; fullTop: 
   const canDeleteRegion = !!editingRegion && isGeneral && editingRegion.nucleos.length === 0;
   const canDeleteNucleo = !!editingNucleo && editingNucleo.users === 0 && editingNucleo.activePlants === 0;
   const regionNumber = Number(number);
+  const place = normalizeCountry(country);
+  const isBrazil = place === BRAZIL;
+  const countries = [...new Set([BRAZIL, ...regions.map((r) => r.country)])];
 
   const actions = (confirm: string, onConfirm: () => void) => (
     <>
@@ -170,18 +210,36 @@ export function RegionsPanel({ top, fullTop, onClose }: { top: number; fullTop: 
         {!confirmDelete ? (
           <>
             <View style={styles.preview}>
-              <StateShape ufs={ufs} size={64} />
+              {isBrazil ? <StateShape ufs={ufs} size={64} /> : <PlaceShape places={places} size={64} context />}
               <View style={styles.flex}>
                 <Text style={styles.previewTitle}>
-                  {Number.isInteger(regionNumber) && regionNumber > 0 ? `${regionNumber}ª Região` : 'Região'}
+                  {Number.isInteger(regionNumber) && regionNumber > 0 ? regionLabel(regionNumber, place) : 'Região'}
                 </Text>
                 <Text style={styles.previewSub} numberOfLines={1}>
                   {name.trim() || 'Nome da região'}
                 </Text>
                 <Text style={styles.sub} numberOfLines={2}>
-                  {ufs.length ? stateNames(ufs) : 'Nenhum estado selecionado'}
+                  {isBrazil ? (ufs.length ? stateNames(ufs) : 'Nenhum estado selecionado') : places.length ? placeNames(places) : 'Nenhum país escolhido'}
                 </Text>
               </View>
+            </View>
+            <GlassInput label="País ou continente" value={country} onChangeText={changeCountry} placeholder="Ex.: Brasil, EUA, Europa" />
+            <View style={styles.ufGrid}>
+              {countries.map((c) => {
+                const on = c === place;
+                return (
+                  <PressableScale
+                    key={c}
+                    scaleTo={0.9}
+                    onPress={() => changeCountry(c)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: on }}
+                    style={[styles.ufChip, styles.wideChip, on && styles.ufChipOn]}
+                  >
+                    <Text style={[styles.ufText, on && styles.ufTextOn]}>{c}</Text>
+                  </PressableScale>
+                );
+              })}
             </View>
             <View style={styles.row}>
               <View style={styles.narrow}>
@@ -191,25 +249,117 @@ export function RegionsPanel({ top, fullTop, onClose }: { top: number; fullTop: 
                 <GlassInput label="Nome" value={name} onChangeText={setName} placeholder="Ex.: Amazonas" />
               </View>
             </View>
-            <Text style={styles.label}>Estados da região</Text>
-            <View style={styles.ufGrid}>
-              {STATES.map((s) => {
-                const on = ufs.includes(s.uf);
-                return (
-                  <PressableScale
-                    key={s.uf}
-                    scaleTo={0.9}
-                    onPress={() => setUfs((cur) => (on ? cur.filter((u) => u !== s.uf) : [...cur, s.uf]))}
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: on }}
-                    accessibilityLabel={s.name}
-                    style={[styles.ufChip, on && styles.ufChipOn]}
-                  >
-                    <Text style={[styles.ufText, on && styles.ufTextOn]}>{s.uf}</Text>
-                  </PressableScale>
-                );
-              })}
-            </View>
+            {isBrazil ? (
+              <>
+                <Text style={styles.label}>Estados da região</Text>
+                <View style={styles.ufGrid}>
+                  {STATES.map((s) => {
+                    const on = ufs.includes(s.uf);
+                    return (
+                      <PressableScale
+                        key={s.uf}
+                        scaleTo={0.9}
+                        onPress={() => setUfs((cur) => (on ? cur.filter((u) => u !== s.uf) : [...cur, s.uf]))}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: on }}
+                        accessibilityLabel={s.name}
+                        style={[styles.ufChip, on && styles.ufChipOn]}
+                      >
+                        <Text style={[styles.ufText, on && styles.ufTextOn]}>{s.uf}</Text>
+                      </PressableScale>
+                    );
+                  })}
+                </View>
+              </>
+            ) : (
+              <>
+                <Text style={styles.label}>Países e continentes da região</Text>
+                {places.length ? (
+                  <View style={styles.ufGrid}>
+                    {sortPlaces(places).map((p) => (
+                      <PressableScale
+                        key={p}
+                        scaleTo={0.92}
+                        onPress={() => togglePlaceIn(p)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Tirar ${placeName(p)}`}
+                        style={[styles.ufChip, styles.wideChip, styles.ufChipOn, styles.placeChip]}
+                      >
+                        <Text style={[styles.ufText, styles.ufTextOn]}>{placeName(p)}</Text>
+                        <AppIcon name="close" size={14} color={colors.text} />
+                      </PressableScale>
+                    ))}
+                  </View>
+                ) : (
+                  <Text style={styles.sub}>Escolha um continente inteiro, países ou os dois (ex.: Europa e Austrália).</Text>
+                )}
+                <View style={styles.ufGrid}>
+                  {CONTINENTS.map((c) => {
+                    const on = places.includes(c.key);
+                    return (
+                      <PressableScale
+                        key={c.key}
+                        scaleTo={0.92}
+                        onPress={() => togglePlaceIn(c.key)}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: on }}
+                        accessibilityLabel={`${c.name} inteira`}
+                        style={[styles.ufChip, styles.wideChip, on && styles.ufChipOn]}
+                      >
+                        <Text style={[styles.ufText, on && styles.ufTextOn]}>{c.name}</Text>
+                      </PressableScale>
+                    );
+                  })}
+                </View>
+                <GlassInput
+                  label="Buscar país"
+                  value={query}
+                  onChangeText={setQuery}
+                  placeholder="Ex.: Portugal, Japão, Holanda"
+                  autoCorrect={false}
+                  returnKeyType="done"
+                  // O teclado continua aberto para buscar o próximo país
+                  submitBehavior="submit"
+                  onSubmitEditing={() => {
+                    const first = results.find((c) => !coveredBy(places, c.code));
+                    if (first) {
+                      togglePlaceIn(first.code);
+                      setQuery('');
+                    }
+                  }}
+                />
+                {query.trim() ? (
+                  results.length ? (
+                    <View style={styles.group}>
+                      {results.map((c) => {
+                        const via = coveredBy(places, c.code);
+                        const on = places.includes(c.code) || !!via;
+                        return (
+                          <PressableScale
+                            key={c.code}
+                            scaleTo={0.97}
+                            disabled={!!via}
+                            onPress={() => togglePlaceIn(c.code)}
+                            accessibilityRole="checkbox"
+                            accessibilityState={{ checked: on, disabled: !!via }}
+                            style={[styles.placeRow, on && styles.placeRowOn]}
+                          >
+                            <PlaceShape places={[c.code]} size={30} color={on ? colors.accentInk : colors.ink(0.8)} />
+                            <View style={styles.flex}>
+                              <Text style={styles.name}>{c.name}</Text>
+                              <Text style={styles.sub}>{via ? `Já entra com ${continentName(via)}` : continentName(c.continent)}</Text>
+                            </View>
+                            {on ? <AppIcon name="checkmark-circle" size={20} color={colors.accentInk} /> : null}
+                          </PressableScale>
+                        );
+                      })}
+                    </View>
+                  ) : (
+                    <Text style={styles.sub}>Nenhum país com esse nome.</Text>
+                  )
+                ) : null}
+              </>
+            )}
             {canDeleteRegion ? (
               <GlassButton variant="ghost" size="sm" title="Remover região" onPress={() => setConfirmDelete(true)} />
             ) : null}
@@ -396,7 +546,7 @@ export function RegionsPanel({ top, fullTop, onClose }: { top: number; fullTop: 
             <RegionTileWrap onPress={isGeneral ? () => openRegion(r) : undefined} label={`${r.label}, ${r.name}, editar`}>
               <View style={styles.regionTile}>
                 <View style={styles.shape}>
-                  <StateShape ufs={r.ufs} size={48} />
+                  <RegionShape region={r} size={48} context />
                   <View style={styles.badge}>
                     <Text style={styles.badgeText}>{r.number}ª</Text>
                   </View>
@@ -406,7 +556,8 @@ export function RegionsPanel({ top, fullTop, onClose }: { top: number; fullTop: 
                     {r.label} · {r.name}
                   </Text>
                   <Text style={styles.sub} numberOfLines={1}>
-                    {stateNames(r.ufs)} · {plural(r.nucleos.length, 'núcleo', 'núcleos')}
+                    {r.ufs.length ? stateNames(r.ufs) : r.places.length ? placeNames(r.places) : r.country} ·{' '}
+                    {plural(r.nucleos.length, 'núcleo', 'núcleos')}
                   </Text>
                 </View>
                 {isGeneral ? <AppIcon name="create-outline" size={18} color={colors.ink(0.55)} /> : null}
@@ -536,6 +687,20 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     borderColor: colors.ink(0.12),
   },
   ufChipOn: { backgroundColor: brand.accentDeep, borderColor: 'rgba(75,227,143,0.6)' },
+  /** Chip com o nome inteiro (país, continente), em vez da sigla do estado. */
+  wideChip: { width: undefined, paddingHorizontal: 12 },
+  placeChip: { flexDirection: 'row', gap: 6, paddingRight: 8 },
+  placeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  placeRowOn: { borderColor: 'rgba(75,227,143,0.4)' },
   ufText: { color: colors.ink(0.7), fontFamily: fonts.semibold, fontSize: 13 },
   ufTextOn: { color: colors.text },
   areaRow: { ...tile(colors), flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md },

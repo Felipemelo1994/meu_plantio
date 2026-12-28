@@ -17,6 +17,8 @@ import type {
   UserStats,
 } from '../api';
 import { insideRing } from '../geo';
+import { BRAZIL, compareRegions, normalizeCountry, regionLabel } from '../regions';
+import { isContinent } from '../places';
 import { OfflineError, request, setRemoteToken } from '../remote';
 import { session } from '../session';
 import { getDb, getMeta, photosDir, resetLocalData, setMeta } from './db';
@@ -140,6 +142,22 @@ function months(v: unknown) {
   if (n > 6) throw bad('Máximo de 6 meses');
   return n;
 }
+/** No Brasil a região precisa de estados; fora dele, não tem (os estados são brasileiros). */
+function regionUfs(country: string, v: unknown) {
+  return country === BRAZIL ? ufList(v) : [];
+}
+/** Fora do Brasil: países (sigla ISO) e continentes inteiros; no Brasil, nenhum (a região vai pelos estados). */
+function regionPlaces(country: string, v: unknown) {
+  if (country === BRAZIL || v == null) return [];
+  if (!Array.isArray(v)) throw bad('País ou continente inválido');
+  const list = v.map((p) => {
+    const t = String(p).trim();
+    return t.length === 2 ? t.toUpperCase() : t.toLowerCase();
+  });
+  if (list.some((p) => !/^[A-Z]{2}$/.test(p) && !isContinent(p))) throw bad('País ou continente inválido');
+  if (list.length > 80) throw bad('Lugares demais (máximo 80)');
+  return [...new Set(list)];
+}
 function ufList(v: unknown) {
   if (!Array.isArray(v) || !v.length) throw bad('Selecione pelo menos um estado');
   const list = v.map((u) => String(u).trim().toUpperCase());
@@ -205,7 +223,7 @@ function computeStatus(last: string | null | undefined, periodMonths: number, at
 }
 
 /* ---------- Linhas do banco → objetos da API ---------- */
-type RegionRow = { id: string; number: number; name: string; ufs: string; created_at: string };
+type RegionRow = { id: string; country: string; number: number; name: string; ufs: string; places: string; created_at: string };
 type NucleoRow = {
   id: string;
   name: string;
@@ -250,10 +268,16 @@ type PlantRow = {
 };
 type FertRow = { id: string; plant_id: string; type: string; date: string; registered_by_id: string; created_at: string };
 
-const regionLabel = (n: number) => `${n}ª Região`;
-
 function publicRegion(r: RegionRow): Region {
-  return { id: r.id, number: r.number, name: r.name, ufs: JSON.parse(r.ufs) as string[], label: regionLabel(r.number) };
+  return {
+    id: r.id,
+    country: r.country,
+    number: r.number,
+    name: r.name,
+    ufs: JSON.parse(r.ufs) as string[],
+    places: JSON.parse(r.places || '[]') as string[],
+    label: regionLabel(r.number, r.country),
+  };
 }
 
 async function regionById(id: string) {
@@ -441,7 +465,7 @@ async function resolveScope(u: Me, sel?: ScopeSel | null): Promise<Scope> {
     const r = await regionById(want.id);
     if (!r || (ownRegion && r.id !== ownRegion)) return resolveScope(u, null);
     const rows = await db.getAllAsync<{ id: string }>('SELECT id FROM nucleos WHERE region_id = ?', r.id);
-    return { kind: 'region', ids: rows.map((x) => x.id), name: `${regionLabel(r.number)} · ${r.name}`, nucleo: null };
+    return { kind: 'region', ids: rows.map((x) => x.id), name: `${regionLabel(r.number, r.country)} · ${r.name}`, nucleo: null };
   }
   const rows = await db.getAllAsync<{ id: string }>('SELECT id FROM nucleos');
   return { kind: 'all', ids: rows.map((x) => x.id), name: 'Todas as regiões', nucleo: null };
@@ -672,15 +696,30 @@ async function nucleos(): Promise<Nucleo[]> {
     }
   }
   const db = await getDb();
-  const rows = await db.getAllAsync<NucleoRow & { r_number: number; r_name: string; r_ufs: string; r_created: string }>(
-    `SELECT n.*, r.number AS r_number, r.name AS r_name, r.ufs AS r_ufs, r.created_at AS r_created
+  const rows = await db.getAllAsync<
+    NucleoRow & { r_country: string; r_number: number; r_name: string; r_ufs: string; r_places: string; r_created: string }
+  >(
+    `SELECT n.*, r.country AS r_country, r.number AS r_number, r.name AS r_name, r.ufs AS r_ufs, r.places AS r_places,
+            r.created_at AS r_created
        FROM nucleos n JOIN regions r ON r.id = n.region_id`,
   );
-  rows.sort((a, b) => a.r_number - b.r_number || a.name.localeCompare(b.name, 'pt-BR'));
+  rows.sort(
+    (a, b) =>
+      compareRegions({ country: a.r_country, number: a.r_number }, { country: b.r_country, number: b.r_number }) ||
+      a.name.localeCompare(b.name, 'pt-BR'),
+  );
   return rows.map((n) => ({
     id: n.id,
     name: n.name,
-    region: publicRegion({ id: n.region_id, number: n.r_number, name: n.r_name, ufs: n.r_ufs, created_at: n.r_created }),
+    region: publicRegion({
+      id: n.region_id,
+      country: n.r_country,
+      number: n.r_number,
+      name: n.r_name,
+      ufs: n.r_ufs,
+      places: n.r_places,
+      created_at: n.r_created,
+    }),
   }));
 }
 
@@ -690,7 +729,7 @@ async function regions(): Promise<RegionWithNucleos[]> {
   const own = isGeneral(u) ? null : await regionOfNucleo(ownNucleo(u));
   const regionRows = own
     ? await db.getAllAsync<RegionRow>('SELECT * FROM regions WHERE id = ?', own)
-    : await db.getAllAsync<RegionRow>('SELECT * FROM regions ORDER BY number');
+    : (await db.getAllAsync<RegionRow>('SELECT * FROM regions')).sort(compareRegions);
   const nucleoRows = await db.getAllAsync<NucleoRow>('SELECT * FROM nucleos');
   const users = new Map(
     (await db.getAllAsync<{ nucleo_id: string; n: number }>('SELECT nucleo_id, COUNT(*) AS n FROM users GROUP BY nucleo_id')).map((r) => [
@@ -735,6 +774,13 @@ async function regions(): Promise<RegionWithNucleos[]> {
   }));
 }
 
+function regionCountry(v: unknown) {
+  const c = normalizeCountry(String(v ?? ''));
+  if (c.length < 2) throw bad('Informe o país da região');
+  if (c.length > 40) throw bad('Nome do país muito longo');
+  return c;
+}
+
 function regionNumber(v: unknown) {
   const n = Number(v);
   if (!Number.isInteger(n)) throw bad('Número inválido');
@@ -743,50 +789,77 @@ function regionNumber(v: unknown) {
   return n;
 }
 
-async function createRegion(body: { number: number; name: string; ufs: string[] }): Promise<RegionWithNucleos> {
+async function createRegion(body: {
+  country?: string;
+  number: number;
+  name: string;
+  ufs: string[];
+  places?: string[];
+}): Promise<RegionWithNucleos> {
   const db = await getDb();
   requireRole(await current(), 'COORDENADOR_GERAL');
+  const country = regionCountry(body.country ?? BRAZIL);
   const number = regionNumber(body.number);
   const name = text(body.name, 2, 'Informe o nome da região');
-  const ufs = ufList(body.ufs);
+  const ufs = regionUfs(country, body.ufs);
+  const places = regionPlaces(country, body.places);
   const id = uuid();
   await db
     .runAsync(
-      'INSERT INTO regions (id, number, name, ufs, created_at) VALUES (?, ?, ?, ?, ?)',
+      'INSERT INTO regions (id, country, number, name, ufs, places, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       id,
+      country,
       number,
       name,
       JSON.stringify(ufs),
+      JSON.stringify(places),
       now(),
     )
-    .catch((e) => friendlySqlError(e, `Já existe a ${regionLabel(number)}`));
+    .catch((e) => friendlySqlError(e, `Já existe a ${regionLabel(number, country)}`));
   await enqueue(db, {
-    label: `Criar a ${regionLabel(number)}`,
+    label: `Criar a ${regionLabel(number, country)}`,
     method: 'POST',
     path: '/regions',
-    body: { id, number, name, ufs },
+    body: { id, country, number, name, ufs, places },
     entity: { table: 'regions', id },
   });
   return { ...publicRegion((await regionById(id))!), nucleos: [] };
 }
 
-async function updateRegion(id: string, body: Partial<{ number: number; name: string; ufs: string[] }>): Promise<Region> {
+async function updateRegion(
+  id: string,
+  body: Partial<{ country: string; number: number; name: string; ufs: string[]; places: string[] }>,
+): Promise<Region> {
   const db = await getDb();
   requireRole(await current(), 'COORDENADOR_GERAL');
   const r = await regionById(id);
   if (!r) throw notFound('Região');
+  const country = body.country !== undefined ? regionCountry(body.country) : r.country;
   const number = body.number !== undefined ? regionNumber(body.number) : r.number;
   const name = body.name !== undefined ? text(body.name, 2, 'Informe o nome da região') : r.name;
-  const ufs = body.ufs !== undefined ? JSON.stringify(ufList(body.ufs)) : r.ufs;
+  const newUfs = body.country !== undefined || body.ufs !== undefined;
+  const ufs = newUfs ? JSON.stringify(regionUfs(country, body.ufs ?? JSON.parse(r.ufs))) : r.ufs;
+  const newPlaces = body.country !== undefined || body.places !== undefined;
+  const places = newPlaces ? JSON.stringify(regionPlaces(country, body.places ?? JSON.parse(r.places || '[]'))) : r.places;
   await db
-    .runAsync('UPDATE regions SET number = ?, name = ?, ufs = ? WHERE id = ?', number, name, ufs, id)
-    .catch((e) => friendlySqlError(e, `Já existe a ${regionLabel(number)}`));
+    .runAsync(
+      'UPDATE regions SET country = ?, number = ?, name = ?, ufs = ?, places = ? WHERE id = ?',
+      country,
+      number,
+      name,
+      ufs,
+      places,
+      id,
+    )
+    .catch((e) => friendlySqlError(e, `Já existe a ${regionLabel(number, country)}`));
   const patch: Record<string, unknown> = {};
+  if (body.country !== undefined) patch.country = country;
   if (body.number !== undefined) patch.number = number;
   if (body.name !== undefined) patch.name = name;
-  if (body.ufs !== undefined) patch.ufs = JSON.parse(ufs);
+  if (newUfs) patch.ufs = JSON.parse(ufs);
+  if (newPlaces) patch.places = JSON.parse(places);
   await enqueue(db, {
-    label: `Editar a ${regionLabel(number)}`,
+    label: `Editar a ${regionLabel(number, country)}`,
     method: 'PATCH',
     path: `/regions/${id}`,
     body: patch,
@@ -803,7 +876,7 @@ async function deleteRegion(id: string) {
   const r = await regionById(id);
   if (!r) throw notFound('Região');
   await db.runAsync('DELETE FROM regions WHERE id = ?', id);
-  await enqueue(db, { label: `Remover a ${regionLabel(r.number)}`, method: 'DELETE', path: `/regions/${id}`, entity: { table: 'regions', id } });
+  await enqueue(db, { label: `Remover a ${regionLabel(r.number, r.country)}`, method: 'DELETE', path: `/regions/${id}`, entity: { table: 'regions', id } });
 }
 
 /** O Coordenador Regional só cria e edita núcleos na própria região; o Geral, em qualquer uma. */

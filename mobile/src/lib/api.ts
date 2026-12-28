@@ -18,13 +18,19 @@ export type FertilizationStatus = 'ADUBADA' | 'PROXIMA' | 'NAO_ADUBADA';
 /** Região (ex.: 2ª Região = Amazonas), com os estados (UFs) que abrange. */
 export interface Region {
   id: string;
+  /** País ou continente ("Brasil", "EUA", "Europa"): a numeração recomeça em cada um. */
+  country: string;
   number: number;
   name: string;
-  /** Siglas dos estados da região (uma ou mais). */
+  /** Siglas dos estados da região (uma ou mais no Brasil; nenhuma fora dele). */
   ufs: string[];
-  /** "2ª Região" */
+  /** Fora do Brasil: países (sigla ISO) e continentes inteiros que a região abrange (ver lib/places.ts). */
+  places: string[];
+  /** "2ª Região"; fora do Brasil, "1ª Região · EUA" */
   label: string;
 }
+
+export { BRAZIL, compareRegions, normalizeCountry, regionLabel } from './regions';
 
 export interface Nucleo {
   id: string;

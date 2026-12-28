@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { GlassModal, GlassModalScroll } from '@/components/glass';
 import { AppIcon, NUCLEO_ICON, type AppIconName } from '@/components/AppIcon';
-import { StateShape } from '@/components/StateShape';
+import { RegionShape } from '@/components/PlaceShape';
 import { api, type RegionWithNucleos, type ScopeSel } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { setScope, useScope } from '@/lib/scope';
@@ -66,7 +66,8 @@ export function ScopeSheet({ visible, onClose }: { visible: boolean; onClose: ()
                 {r.label} · {r.name}
               </Text>
               <Row
-                shape={r.ufs}
+                shape={r.ufs.length || r.places?.length ? r : undefined}
+                icon="earth"
                 title={`Toda a ${r.label}`}
                 sub={`${r.nucleos.length} ${r.nucleos.length === 1 ? 'núcleo' : 'núcleos'} · ${r.nucleos.reduce((n, x) => n + x.activePlants, 0)} plantas`}
                 active={same(active, { kind: 'region', id: r.id })}
@@ -99,7 +100,8 @@ function Row({
   onPress,
 }: {
   icon?: AppIconName;
-  shape?: string[];
+  /** Estados (no Brasil) ou países e continentes (fora dele) da região. */
+  shape?: { ufs: string[]; places?: string[] };
   title: string;
   sub: string;
   active: boolean;
@@ -116,7 +118,7 @@ function Row({
       accessibilityLabel={`${title}, ${sub}`}
     >
       <View style={styles.rowIcon}>
-        {shape ? <StateShape ufs={shape} size={28} /> : <AppIcon name={icon ?? NUCLEO_ICON} size={20} color={colors.accentInk} />}
+        {shape ? <RegionShape region={shape} size={28} /> : <AppIcon name={icon ?? NUCLEO_ICON} size={20} color={colors.accentInk} />}
       </View>
       <View style={styles.flex}>
         <Text style={[styles.rowTitle, active && { color: colors.accentInk }]} numberOfLines={1}>
