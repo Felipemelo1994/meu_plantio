@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { db, schema } from '../db';
+import { BRAZIL } from '../db/schema';
 import type { AuthUser } from '../middleware/auth';
 import { HttpError } from './errors';
 
@@ -54,8 +55,15 @@ export async function canSeeNucleo(u: AuthUser, nucleoId: string) {
   return (await regionOfNucleo(nucleoId).catch(() => null)) === scope.regionId;
 }
 
-/** Rótulo ordinal da região: 2 → "2ª Região". */
-export const regionLabel = (n: number) => `${n}ª Região`;
+/** Rótulo ordinal da região: 2 → "2ª Região"; fora do Brasil, com o país: "1ª Região · EUA". */
+export const regionLabel = (n: number, country = BRAZIL) => (country === BRAZIL ? `${n}ª Região` : `${n}ª Região · ${country}`);
+
+/** Ordem das regiões nas listas: as do Brasil primeiro, depois os outros países, cada um pela numeração. */
+export function compareRegions(a: { country: string; number: number }, b: { country: string; number: number }) {
+  return (
+    Number(a.country !== BRAZIL) - Number(b.country !== BRAZIL) || a.country.localeCompare(b.country, 'pt-BR') || a.number - b.number
+  );
+}
 
 /** Siglas dos estados (validação do campo UF). */
 export const UFS = [

@@ -177,6 +177,33 @@ describe('regiões e núcleos', () => {
     assert.equal((await api('/regions', { method: 'POST', json: { number: 97, name: 'X', ufs: [] } })).status, 400);
   });
 
+  it('região fora do Brasil tem numeração própria, países e continentes, e não tem estados', async () => {
+    const json = { country: 'Testelândia', number: 98, name: 'Exterior de Teste', ufs: ['AM'], places: ['Europa', 'au', 'AU'] };
+    const r = await api('/regions', { method: 'POST', json });
+    assert.equal(r.status, 201);
+    assert.equal(r.body.country, 'Testelândia');
+    assert.equal(r.body.label, '98ª Região · Testelândia');
+    assert.deepEqual(r.body.ufs, []);
+    assert.deepEqual(r.body.places, ['europa', 'AU'], 'continente em minúsculas, país pela sigla, sem repetir');
+    const bad = await api(`/regions/${r.body.id}`, { method: 'PATCH', json: { places: ['Atlântida'] } });
+    assert.equal(bad.status, 400);
+    const edited = await api(`/regions/${r.body.id}`, { method: 'PATCH', json: { places: ['ES', 'JP'] } });
+    assert.deepEqual(edited.body.places, ['ES', 'JP']);
+    const again = await api('/regions', { method: 'POST', json: { ...json, name: 'Outra' } });
+    assert.equal(again.status, 409);
+    assert.match(again.body.message, /98ª Região · Testelândia/);
+    // Trazer para o Brasil exige estados, e aí os países saem
+    assert.equal((await api(`/regions/${r.body.id}`, { method: 'PATCH', json: { country: 'brasil' } })).status, 400);
+    const br = await api(`/regions/${r.body.id}`, { method: 'PATCH', json: { country: 'Brasil', number: 97, ufs: ['AC'] } });
+    assert.equal(br.status, 200, JSON.stringify(br.body));
+    assert.deepEqual(br.body.places, []);
+    assert.equal((await api(`/regions/${r.body.id}`, { method: 'PATCH', json: { country: 'Testelândia', number: 98 } })).status, 200);
+    const list = await api('/regions');
+    const order = list.body.map((x: { country: string }) => x.country);
+    assert.ok(order.indexOf('Testelândia') > order.lastIndexOf('Brasil'), 'as regiões do Brasil vêm primeiro');
+    assert.equal((await api(`/regions/${r.body.id}`, { method: 'DELETE' })).status, 204);
+  });
+
   // Quadrado de ~200 m em volta de (-3.04, -60.02)
   const square = (lat: number, lon: number, d = 0.001) => [
     [lon - d, lat - d],

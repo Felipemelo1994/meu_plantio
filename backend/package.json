@@ -14,6 +14,8 @@
     "seed": "tsx src/db/seed.ts",
     "seed:demo": "tsx src/db/seedDemo.ts",
     "seed:prod": "node dist/db/seed.js",
+    "seed:nucleos": "tsx src/db/seedNucleos.ts",
+    "seed:nucleos:prod": "node dist/db/seedNucleos.js",
     "test": "node --import tsx --test test/*.test.ts"
   },
   "dependencies": {

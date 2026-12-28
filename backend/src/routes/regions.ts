@@ -2,25 +2,54 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { asc, count, eq } from 'drizzle-orm';
 import { db, schema } from '../db';
+import { BRAZIL } from '../db/schema';
 import { HttpError, notFound } from '../lib/errors';
 import { ringSchema } from '../lib/geo';
 import { plantiosOf, syncPlantios } from '../lib/plantios';
-import { canSeeNucleo, isCoordinator, isGeneral, ownNucleo, regionLabel, regionOfNucleo, scopeOf, UFS } from '../lib/scope';
+import {
+  canSeeNucleo,
+  compareRegions,
+  isCoordinator,
+  isGeneral,
+  ownNucleo,
+  regionLabel,
+  regionOfNucleo,
+  scopeOf,
+  UFS,
+} from '../lib/scope';
 import { currentUser, requireAuth, requireRole, type AuthUser } from '../middleware/auth';
 
 const { regions, nucleos, users, plants, plantios } = schema;
 
 type RegionRow = typeof regions.$inferSelect;
 
-/** Região como a API devolve: com o rótulo pronto ("2ª Região"). */
+/** Região como a API devolve: com o rótulo pronto ("2ª Região", "1ª Região · EUA"). */
 export function publicRegion(r: RegionRow) {
-  return { id: r.id, number: r.number, name: r.name, ufs: r.ufs, label: regionLabel(r.number) };
+  return {
+    id: r.id,
+    country: r.country,
+    number: r.number,
+    name: r.name,
+    ufs: r.ufs,
+    places: r.places,
+    label: regionLabel(r.number, r.country),
+  };
 }
 
+/** Continentes inteiros que uma região de fora do Brasil pode abranger (os países vão pela sigla ISO). */
+const CONTINENTS = ['africa', 'america-central', 'america-do-norte', 'america-do-sul', 'asia', 'europa', 'oceania'];
+
 const regionSchema = z.object({
+  /** País ou continente (padrão: Brasil). */
+  country: z
+    .string()
+    .trim()
+    .min(2, 'Informe o país da região')
+    .max(40, 'Nome do país muito longo')
+    .transform((v) => (v.toLowerCase() === BRAZIL.toLowerCase() ? BRAZIL : v)),
   number: z.coerce.number().int('Número inválido').min(1, 'O número da região começa em 1').max(99, 'Número muito alto'),
   name: z.string().trim().min(2, 'Informe o nome da região'),
-  /** Um ou mais estados; repetidos contam uma vez. */
+  /** Estados (no Brasil, pelo menos um); repetidos contam uma vez. */
   ufs: z
     .array(
       z
@@ -29,9 +58,30 @@ const regionSchema = z.object({
         .toUpperCase()
         .refine((v) => (UFS as readonly string[]).includes(v), 'Estado inválido'),
     )
-    .min(1, 'Selecione pelo menos um estado')
     .transform((list) => [...new Set(list)]),
+  /** Fora do Brasil: países (sigla ISO) e continentes inteiros; repetidos contam uma vez. */
+  places: z
+    .array(
+      z
+        .string()
+        .trim()
+        .transform((v) => (v.length === 2 ? v.toUpperCase() : v.toLowerCase()))
+        .refine((v) => /^[A-Z]{2}$/.test(v) || CONTINENTS.includes(v), 'País ou continente inválido'),
+    )
+    .max(80, 'Lugares demais (máximo 80)')
+    .transform((list) => [...new Set(list)])
+    .optional(),
 });
+
+/** Os lugares (países e continentes) só valem fora do Brasil; no Brasil a região vai pelos estados. */
+const regionPlaces = (country: string, places: string[]) => (country === BRAZIL ? [] : places);
+
+/** No Brasil a região precisa de estados; fora dele, não tem (os estados são brasileiros). */
+function regionUfs(country: string, ufs: string[]) {
+  if (country !== BRAZIL) return [];
+  if (!ufs.length) throw new HttpError(400, 'Selecione pelo menos um estado');
+  return ufs;
+}
 
 const nucleoSchema = z.object({
   name: z.string().trim().min(2, 'Informe o nome do núcleo'),
@@ -81,7 +131,7 @@ regionsRouter.get('/', async (req, res) => {
   const plantsBy = new Map(plantCounts.map((r) => [r.nucleoId, r.n]));
   const perPlantio = new Map(plantioPlants.map((r) => [r.plantioId, r.n]));
   res.json(
-    regionRows.map((r) => ({
+    regionRows.sort(compareRegions).map((r) => ({
       ...publicRegion(r),
       nucleos: r.nucleos
         // O monitor vê a própria região, mas só o próprio núcleo dentro dela
@@ -103,24 +153,32 @@ regionsRouter.get('/', async (req, res) => {
 const clientId = z.object({ id: z.string().uuid().optional() });
 
 regionsRouter.post('/', requireRole('COORDENADOR_GERAL'), async (req, res) => {
-  const data = regionSchema.merge(clientId).parse(req.body);
+  const data = regionSchema.partial({ country: true }).merge(clientId).parse(req.body);
+  const country = data.country ?? BRAZIL;
   const [created] = await db
     .insert(regions)
-    .values(data)
+    .values({ ...data, country, ufs: regionUfs(country, data.ufs), places: regionPlaces(country, data.places ?? []) })
     .returning()
-    .catch((e) => friendlyUnique(e, `Já existe a ${regionLabel(data.number)}`));
+    .catch((e) => friendlyUnique(e, `Já existe a ${regionLabel(data.number, country)}`));
   res.status(201).json({ ...publicRegion(created), nucleos: [] });
 });
 
 regionsRouter.patch('/:id', requireRole('COORDENADOR_GERAL'), async (req, res) => {
   const data = regionSchema.partial().parse(req.body);
   if (!Object.keys(data).length) throw new HttpError(400, 'Nada para alterar');
+  const current = await db.query.regions.findFirst({ where: eq(regions.id, String(req.params.id)) });
+  if (!current) throw notFound('Região');
+  const country = data.country ?? current.country;
+  const number = data.number ?? current.number;
+  const ufs = data.country !== undefined || data.ufs !== undefined ? regionUfs(country, data.ufs ?? current.ufs) : undefined;
+  const places =
+    data.country !== undefined || data.places !== undefined ? regionPlaces(country, data.places ?? current.places) : undefined;
   const [updated] = await db
     .update(regions)
-    .set(data)
-    .where(eq(regions.id, String(req.params.id)))
+    .set({ ...data, ...(ufs ? { ufs } : {}), ...(places ? { places } : {}) })
+    .where(eq(regions.id, current.id))
     .returning()
-    .catch((e) => friendlyUnique(e, `Já existe a ${regionLabel(data.number ?? 0)}`));
+    .catch((e) => friendlyUnique(e, `Já existe a ${regionLabel(number, country)}`));
   if (!updated) throw notFound('Região');
   res.json(publicRegion(updated));
 });
@@ -141,7 +199,7 @@ export const nucleosRouter = Router();
 /** Lista pública (usada em "Criar conta"): núcleos com a região, agrupáveis por região. */
 nucleosRouter.get('/', async (_req, res) => {
   const rows = await db.query.nucleos.findMany({ with: { region: true }, orderBy: [asc(nucleos.name)] });
-  rows.sort((a, b) => a.region.number - b.region.number || a.name.localeCompare(b.name, 'pt-BR'));
+  rows.sort((a, b) => compareRegions(a.region, b.region) || a.name.localeCompare(b.name, 'pt-BR'));
   res.json(rows.map((n) => ({ id: n.id, name: n.name, region: publicRegion(n.region) })));
 });
 

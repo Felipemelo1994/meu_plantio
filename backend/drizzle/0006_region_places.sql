@@ -1,0 +1,1 @@
+ALTER TABLE "regions" ADD COLUMN "places" text[] DEFAULT '{}'::text[] NOT NULL;

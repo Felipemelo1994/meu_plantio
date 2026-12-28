@@ -36,6 +36,20 @@
       "when": 1798396784705,
       "tag": "0004_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798434796914,
+      "tag": "0005_region_country",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798436838107,
+      "tag": "0006_region_places",
+      "breakpoints": true
     }
   ]
 }

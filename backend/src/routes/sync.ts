@@ -18,7 +18,7 @@ type Table = (typeof TABLES)[number];
 
 /** Colunas enviadas ao app (os mesmos nomes das tabelas do SQLite dele). Senhas nunca saem. */
 const COLUMNS: Record<Table, string> = {
-  regions: 'id, number, name, ufs, created_at',
+  regions: 'id, country, number, name, ufs, places, created_at',
   nucleos: 'id, name, region_id, fertilization_period_months, area, created_at',
   plantios: 'id, nucleo_id, name, area, created_at',
   users: 'id, name, email, role, avatar_url, theme, nucleo_id, created_at, updated_at',

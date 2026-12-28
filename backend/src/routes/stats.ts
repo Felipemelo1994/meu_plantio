@@ -11,7 +11,7 @@ import {
   summarizeNucleo,
   summarizeOverview,
 } from '../lib/stats';
-import { canSeeNucleo, scopeOf, visibleNucleoIds } from '../lib/scope';
+import { canSeeNucleo, compareRegions, scopeOf, visibleNucleoIds } from '../lib/scope';
 import { currentUser, requireAuth } from '../middleware/auth';
 import { publicRegion } from './regions';
 
@@ -96,7 +96,7 @@ statsRouter.get('/overview', async (req, res) => {
     ...summary,
     nucleos: summary.nucleos.map((n) => ({ ...n, regionId: regionOf.get(n.id) ?? null })),
     /** Regiões que o usuário pode ver (para o filtro), com os núcleos de cada uma. */
-    regions: regionRows.map((r) => ({
+    regions: regionRows.sort(compareRegions).map((r) => ({
       ...publicRegion(r),
       nucleoIds: visibleNucleos.filter((n) => n.regionId === r.id).map((n) => n.id),
     })),

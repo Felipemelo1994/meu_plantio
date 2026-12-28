@@ -1,4 +1,4 @@
-import { relations } from 'drizzle-orm';
+import { relations, sql } from 'drizzle-orm';
 import {
   bigint,
   doublePrecision,
@@ -11,8 +11,12 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uuid,
 } from 'drizzle-orm/pg-core';
+
+/** País das regiões brasileiras (as únicas com estados). */
+export const BRAZIL = 'Brasil';
 
 /**
  * Cargos: o Coordenador Geral cria regiões e núcleos e vê tudo; o Coordenador Regional cuida dos núcleos da
@@ -41,17 +45,31 @@ const syncSeq = {
   syncSeq: bigint('sync_seq', { mode: 'number' }).notNull().default(0),
 };
 
-/** Região (ex.: 2ª Região = Amazonas, 3ª Região = Porto Velho), com os estados (UFs) que abrange, usados no mapa das estatísticas. */
-export const regions = pgTable('regions', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  /** Número da região: 2 → "2ª Região". */
-  number: integer('number').notNull().unique(),
-  name: text('name').notNull(),
-  /** Siglas dos estados que a região abrange (uma região pode ter vários: AM, RR…). */
-  ufs: text('ufs').array().notNull(),
-  ...timestamps,
-  ...syncSeq,
-});
+/**
+ * Região (ex.: 2ª Região = Amazonas, 1ª Região dos EUA), com os estados (UFs) que abrange, usados no mapa das
+ * estatísticas. A numeração recomeça em cada país (ou continente, como a Europa): o número é único dentro dele.
+ */
+export const regions = pgTable(
+  'regions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** País ou continente da região: "Brasil", "EUA", "Europa"… */
+    country: text('country').notNull().default(BRAZIL),
+    /** Número da região: 2 → "2ª Região". */
+    number: integer('number').notNull(),
+    name: text('name').notNull(),
+    /** Siglas dos estados que a região abrange (uma região pode ter vários: AM, RR…); vazio fora do Brasil. */
+    ufs: text('ufs').array().notNull(),
+    /**
+     * Fora do Brasil, o que a região abrange: países (sigla ISO: US, PT…) e continentes inteiros (europa, oceania…),
+     * misturados à vontade ("Europa e Austrália" = europa, AU); vazio no Brasil.
+     */
+    places: text('places').array().notNull().default(sql`'{}'::text[]`),
+    ...timestamps,
+    ...syncSeq,
+  },
+  (t) => [unique('regions_country_number_unique').on(t.country, t.number)],
+);
 
 /** Núcleo (ex.: Jardim do Norte, Flor do Norte, Menino Deus, Novo Airão), sempre dentro de uma região. */
 export const nucleos = pgTable('nucleos', {
