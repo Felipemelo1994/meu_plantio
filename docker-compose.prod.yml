@@ -1,0 +1,63 @@
+name: meuplantio-prod
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: meuplantio
+      POSTGRES_DB: meuplantio
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Configure .env.prod}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    networks: [backend]
+    labels:
+      traefik.enable: "false"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "meuplantio", "-d", "meuplantio"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://meuplantio:${POSTGRES_PASSWORD:?Configure .env.prod}@db:5432/meuplantio
+      JWT_SECRET: ${JWT_SECRET:?Configure .env.prod}
+      ADMIN_NAME: Coordenador Geral
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Informe o email do administrador}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Configure .env.prod}
+      PORT: "3333"
+      PUBLIC_URL: https://meu-plantio.saladotesouro.com.br
+    volumes:
+      - uploads:/app/uploads
+    networks: [backend, traefik]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: traefik
+      traefik.http.routers.meuplantio.rule: "Host(`meu-plantio.saladotesouro.com.br`)"
+      traefik.http.routers.meuplantio.entrypoints: websecure
+      traefik.http.routers.meuplantio.tls: "true"
+      traefik.http.routers.meuplantio.tls.certresolver: letsencrypt
+      traefik.http.routers.meuplantio.service: meuplantio
+      traefik.http.services.meuplantio.loadbalancer.server.port: "3333"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3333/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+networks:
+  backend:
+    internal: true
+  traefik:
+    external: true
+    name: traefik
+
+volumes:
+  db-data:
+  uploads:
